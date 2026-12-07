@@ -13,6 +13,8 @@ let roomOpen = false;
 
 const autoEnterOnLoad = !location.hostname.endsWith(".vercel.app") ||
   new URLSearchParams(location.search).has("robot");
+const piLauncher = location.hostname.endsWith(".vercel.app") &&
+  !new URLSearchParams(location.search).has("robot");
 
 function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
   cancel();
@@ -77,6 +79,58 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
           content)),
     ),
   );
+
+  if (piLauncher) {
+    const piHost = import.meta.env.VITE_VEIL_PI_HOST || "veil.local";
+    const piUrl = new URL(`https://${piHost}:8443/`);
+    const needsLocalCertificate = piHost === "veil.local";
+    const connect = h("button", { class: "primary", onclick: () => void checkPi() }, "เชื่อมต่อ");
+    const certificate = () => h("a", {
+      class: "local-link", href: `${import.meta.env.BASE_URL}veil.local.cer`, download: "veil.local.cer",
+    }, "ดาวน์โหลดใบรับรอง Pi");
+
+    async function checkPi(): Promise<void> {
+      status.textContent = "กำลังตรวจว่า Pi พร้อมเปิดเว็บ…";
+      connect.disabled = true;
+      const request = new AbortController();
+      const timeout = window.setTimeout(() => request.abort(), 5000);
+      try {
+        const response = await fetch(new URL("/health", piUrl), {
+          signal: request.signal, cache: "no-store", credentials: "omit", redirect: "error",
+        });
+        if (!response.ok) throw new Error("Pi health unavailable");
+        const health: { ui_ok?: boolean; operator?: boolean } = await response.json();
+        if (health.ui_ok === true && health.operator !== true) {
+          status.textContent = "Pi พร้อมแล้ว กำลังเปิดห้องขับ…";
+          location.assign(piUrl.href);
+          return;
+        }
+        status.textContent = health.operator === true ? "มีผู้ควบคุมหุ่นอยู่" : "Pi ตอบแล้ว แต่เว็บยังไม่พร้อม";
+        content.replaceChildren(h("p", { class: "network-note" }, health.operator === true
+          ? "ปิดห้องขับเดิมแล้วกดเชื่อมต่ออีกครั้ง"
+          : "ตรวจว่าหน้าเว็บของ Pi ติดตั้งเรียบร้อย แล้วกดเชื่อมต่ออีกครั้ง"), connect);
+      } catch {
+        status.textContent = "ยังตรวจเว็บของ Pi ไม่สำเร็จ";
+        content.replaceChildren(
+          h("ol", { class: "steps" },
+            step("1", "ให้เครื่องนี้และ Pi อยู่บน Wi-Fi ", h("code", {}, "veil")),
+            step("2", needsLocalCertificate
+              ? "ติดตั้งใบรับรอง Pi ให้เครื่องนี้เชื่อถือ แล้วกดเชื่อมต่ออีกครั้ง"
+              : "เปิดเว็บบน Pi โดยตรงเพื่อตรวจว่าเครื่องนี้เข้าถึงได้ แล้วกดเชื่อมต่ออีกครั้ง")),
+          ...(needsLocalCertificate ? [certificate()] : []), connect,
+          h("a", { class: "local-link", href: piUrl.href },
+            "เปิดเว็บบน Pi เพื่อตรวจว่าเบราว์เซอร์เข้าถึงได้"),
+        );
+      } finally {
+        window.clearTimeout(timeout);
+        connect.disabled = false;
+      }
+    }
+
+    status.textContent = "เชื่อมต่อกับ Raspberry Pi";
+    content.replaceChildren(connect, ...(needsLocalCertificate ? [certificate()] : []));
+    return;
+  }
 
   const instructions = () => h("ol", { class: "steps" },
     step("1", "ตั้งชื่อ Wi-Fi หรือฮอตสปอตเป็น ", h("code", {}, "veil"), " และตั้งรหัส ", h("code", {}, "veil1234")),
@@ -169,10 +223,11 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
     // When discovery found more than one robot, let the operator choose.
     if (found.length === 1 && !busy.length && autoEnter) void enter(found[0]);
   }
-  if (userInitiated || !localRobot || !window.isSecureContext || !navigator.permissions) {
+  const crossOriginLocal = localRobot && new URL(localRobot.wsUrl).host !== location.host;
+  if (userInitiated || !crossOriginLocal || !window.isSecureContext || !navigator.permissions) {
     void detect();
   }
-  if (localRobot && window.isSecureContext && navigator.permissions) {
+  if (crossOriginLocal && window.isSecureContext && navigator.permissions) {
     void navigator.permissions.query({ name: "local-network" as PermissionName }).then((result) => {
       if (scan.signal.aborted) return;
       permission = result;

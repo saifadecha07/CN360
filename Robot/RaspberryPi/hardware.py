@@ -20,6 +20,44 @@ from typing import Optional
 
 log = logging.getLogger("cn360.hw")
 
+
+class ConnectionLeds:
+    """Active-high LEDs on BCM GPIO 22 (red), 27 (yellow), and 17 (green)."""
+
+    PINS = {"red": 22, "yellow": 27, "green": 17}
+
+    def __init__(self) -> None:
+        self.leds = {}
+        self.color = None
+
+    def open(self) -> bool:
+        try:
+            from gpiozero import LED
+
+            for color, pin in self.PINS.items():
+                self.leds[color] = LED(pin, initial_value=False)
+            self.show("red")
+            return True
+        except Exception as error:
+            self.close()
+            log.warning("Connection LEDs unavailable: %s", error)
+            return False
+
+    def show(self, color: str) -> None:
+        if color == self.color:
+            return
+        if self.color is not None:
+            self.leds[self.color].off()
+        self.leds[color].on()
+        self.color = color
+
+    def close(self) -> None:
+        for led in self.leds.values():
+            led.close()
+        self.leds.clear()
+        self.color = None
+
+
 # ---------------------------------------------------------------- pan / tilt
 PAN_LIM = 70.0                  # degrees each side (pantilt/control.py)
 TILT_UP, TILT_DOWN = 30.0, 45.0  # + = look down; protocol pitch is already ±45

@@ -27,7 +27,7 @@ MTX_TAR="mediamtx_${MTX_VERSION}_linux_arm64.tar.gz"
 
 [ -f "$dist/index.html" ] || { echo "no UI build at $dist (run npm run build in UI/ and copy dist/)"; exit 1; }
 
-packages=(python3-aiohttp python3-smbus2 python3-serial openssl curl)
+packages=(python3-aiohttp python3-smbus2 python3-serial python3-gpiozero python3-lgpio openssl curl)
 if [[ "$plug_and_play" == 1 ]]; then
   packages+=(avahi-daemon)
 fi

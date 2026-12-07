@@ -16,7 +16,8 @@ scp -q "$ROOT/Robot/RaspberryPi/"{code.py,protocol.py,hardware.py,health.py,inst
 scp -q "$ROOT/Robot/RaspberryPi/systemd/"* "$TARGET:/tmp/veil-deploy/systemd/"
 
 echo "[3/3] Installing on Pi and restarting cn360-pi..."
-ssh -t "$TARGET" "sudo install -m 644 /tmp/veil-deploy/server/{code.py,protocol.py,hardware.py,health.py} /opt/cn360/server/ && \
+ssh -t "$TARGET" "(python3 -c 'import gpiozero, lgpio' || sudo apt-get install -y --no-install-recommends python3-gpiozero python3-lgpio) && \
+  sudo install -m 644 /tmp/veil-deploy/server/{code.py,protocol.py,hardware.py,health.py} /opt/cn360/server/ && \
   sudo rm -rf /opt/cn360/dist && sudo cp -r /tmp/veil-deploy/dist /opt/cn360/dist && \
   sudo install -m 644 /tmp/veil-deploy/systemd/cn360-pi.service /etc/systemd/system/ && \
   sudo systemctl daemon-reload && sudo systemctl restart cn360-pi && \

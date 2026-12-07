@@ -20,6 +20,7 @@ import os
 import logging
 import signal
 import ssl
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 import health
 import protocol as proto
-from hardware import ActLed, PanTilt, RoverC, UsbRoverC
+from hardware import ActLed, ConnectionLeds, PanTilt, RoverC, UsbRoverC
 
 VERSION = "cn360-pi/0.1"
 FAILSAFE_S = 0.300
@@ -151,6 +152,7 @@ class Link:
 
     def __init__(self) -> None:
         self.ws: Optional[web.WebSocketResponse] = None
+        self.connected_at = 0.0
         self.gate = proto.SeqGate()
         self.ack = 0
         self.out = 0
@@ -199,6 +201,7 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
         await old.close(code=4001, message=b"Control taken over by another operator")
 
     link.ws, link.ack, link.invalid = ws, 0, 0
+    link.connected_at = time.monotonic()
     link.generation = generation
     link.drive_was_ready = drive_ready
     link.gate.reset()
@@ -231,6 +234,35 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
         else:
             log.info("previous operator closed after takeover")
     return ws
+
+
+def connected_to_veil() -> bool:
+    try:
+        result = subprocess.run(
+            ["nmcli", "-t", "-e", "no", "-f", "IN-USE,SSID", "device", "wifi", "list", "--rescan", "no"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and "*:veil" in result.stdout.splitlines()
+
+
+async def connection_led_task(link: Link) -> None:
+    leds = ConnectionLeds()
+    if not leds.open():
+        return
+    try:
+        while True:
+            wifi = await asyncio.to_thread(connected_to_veil)
+            # Discovery closes immediately after HELLO. An idle control room stays open.
+            operator = (link.ws is not None and not link.ws.closed
+                        and time.monotonic() - link.connected_at >= 2)
+            leds.show(("green" if operator else "yellow") if wifi else "red")
+            await asyncio.sleep(1)
+    except Exception:
+        log.exception("Connection LED monitoring failed")
+    finally:
+        leds.close()
 
 
 async def status_task(app: web.Application) -> None:
@@ -369,9 +401,12 @@ def make_app(robot: Robot, dist: Optional[Path], mediamtx: str) -> web.Applicati
     async def lifecycle(app: web.Application):
         app[HTTP] = ClientSession(timeout=ClientTimeout(total=15))
         tasks = [asyncio.create_task(status_task(app)), asyncio.create_task(health_task(app))]
+        if not robot.mock:
+            tasks.append(asyncio.create_task(connection_led_task(app[LINK])))
         yield
         for t in tasks:
             t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await app[HTTP].close()
 
     app.cleanup_ctx.append(lifecycle)
