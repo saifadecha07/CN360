@@ -11,7 +11,10 @@ const root = document.querySelector<HTMLElement>("#app")!;
 let cancel = () => {};
 let roomOpen = false;
 
-function home(autoEnter = true, userInitiated = false): void {
+const autoEnterOnLoad = !location.hostname.endsWith(".vercel.app") ||
+  new URLSearchParams(location.search).has("robot");
+
+function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
   cancel();
   roomOpen = false;
   const scan = new AbortController();
@@ -19,7 +22,7 @@ function home(autoEnter = true, userInitiated = false): void {
   cancel = () => { scan.abort(); window.clearTimeout(retryTimer); };
   const status = h("h2", { role: "status" }, "กำลังค้นหาหุ่นยนต์…");
   const content = h("div", { class: "discovery-content" });
-  const retry = h("button", { class: "primary", onclick: () => home(true, true) }, "ค้นหาอีกครั้ง");
+  const retry = h("button", { class: "primary", onclick: () => home(autoEnter, true) }, "ค้นหาอีกครั้ง");
   const endpoints = robotEndpoints();
   const localRobot = endpoints.find((robot) => {
     const host = new URL(robot.wsUrl).hostname;
@@ -88,7 +91,10 @@ function home(autoEnter = true, userInitiated = false): void {
       ? "เปิดสิทธิ์เครือข่ายภายในในการตั้งค่าเว็บไซต์ของเบราว์เซอร์ แล้วกดค้นหาอีกครั้ง"
       : "ถ้าเบราว์เซอร์ถาม ให้กดอนุญาตการเข้าถึงเครือข่ายภายใน";
     content.replaceChildren(instructions(), h("p", { class: "network-note" }, note), retry, manualForm);
-    if (localLink) content.append(localLink);
+    if (localLink) content.append(
+      h("p", { class: "network-note" }, "ถ้า Pi ใช้ใบรับรอง HTTPS แบบ self-signed อาจต้องเปิดเว็บบน Pi และยืนยันใบรับรองครั้งแรก จากนั้นปิดแท็บ Pi แล้วกลับมาค้นหาอีกครั้ง"),
+      localLink,
+    );
   };
 
   const busyNote = (names: string[]) => h("p", { class: "network-note" },
@@ -158,7 +164,7 @@ function home(autoEnter = true, userInitiated = false): void {
     status.textContent = `พบหุ่นยนต์ ${found.length + busy.length} ตัว`;
     content.replaceChildren(...found.map((robot) => h("button", {
       class: "robot", onclick: () => void enter(robot),
-    }, robot.name, robot.source === "mock" ? " · จำลอง" : "", h("span", { "aria-hidden": "true" }, "↗"))));
+    }, `เชื่อมต่อ ${robot.name}`, robot.source === "mock" ? " · จำลอง" : "", h("span", { "aria-hidden": "true" }, "↗"))));
     if (busy.length) content.append(busyNote(busy));
     // When discovery found more than one robot, let the operator choose.
     if (found.length === 1 && !busy.length && autoEnter) void enter(found[0]);
