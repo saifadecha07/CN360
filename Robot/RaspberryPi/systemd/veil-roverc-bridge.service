@@ -1,0 +1,33 @@
+[Unit]
+Description=VEIL RoverC bridge (browser ⇄ Pi ⇄ RoverC)
+Documentation=file:///opt/veil-bridge/README.md
+After=network-online.target
+Wants=network-online.target
+# Keep retrying; the bridge exits only on a fatal bind/config error.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=veil-bridge
+Group=veil-bridge
+EnvironmentFile=/etc/veil-bridge/bridge.env
+WorkingDirectory=/opt/veil-bridge
+ExecStart=/usr/bin/env node /opt/veil-bridge/tools/veil-bridge.mjs --host 0.0.0.0 --port 8765 --rover-host ${ROVER_HOST} --rover-port 8766 --dist /opt/veil-bridge/dist
+Restart=always
+RestartSec=3
+
+# Hardening: the bridge only needs to read its files and open sockets.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/opt/veil-bridge
+
+[Install]
+WantedBy=multi-user.target

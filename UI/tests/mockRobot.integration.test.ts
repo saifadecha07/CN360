@@ -40,6 +40,13 @@ describe("mock robot integration", () => {
     const link2 = new RobotLink(store2, `ws://localhost:${PORT}/ws`, NodeWS as unknown as new (u: string) => WebSocket);
     link2.start();
     await until(() => store2.state.link.error === "Another operator is already connected");
+    expect(store2.state.link.refusal).toBe("busy");
+
+    // Explicit takeover: the second tab gets control, the first is told not to grab it back.
+    link2.takeOver();
+    await until(() => store2.state.link.source === "mock" && store2.state.link.refusal === null);
+    await until(() => store.state.link.refusal === "taken");
+    expect(store.state.link.state).toBe("error");
     link2.stop();
     link.stop();
   }, 15_000);

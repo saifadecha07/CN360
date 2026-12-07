@@ -39,22 +39,38 @@ Look at the screenshots for any visual change.
 - New 3D screens must be lazy-loaded in `main.ts`, so the landing page ships without three.js.
 
 ## Design tokens (`src/styles/tokens.css`)
+- Identity: Thai contemporary, monochrome glass. Full rationale in `_docs/veil-redesign.md`.
 - Palette:
-  - Surfaces: `--veil-black` #050506.
+  - Surfaces: `--veil-black` #050505, glass panels (`--veil-panel`); light `--paper` only for Discover and the brand sheet.
   - Content: `--veil-pearl`, `--veil-silver`, `--veil-grey`.
-  - Status: `--veil-ok`, `--veil-warn`, `--veil-err` (desaturated).
+  - **No accent colour.** `--hud-accent*` still exist for old call sites but are monochrome (pearl). Emphasis = contrast, weight, space.
+  - Status: `--veil-ok`, `--veil-warn`, `--veil-err` (desaturated, status only).
   - `--veil-sim` is always paired with a dashed border.
+  - Thai colours (`--thai-*`) only for illustration, Lom's scarf, textures and 3D — never controls or text.
 - No neon, no purple/blue gradients, no extra cards.
-- Panels (`.panel`) are used only where they hold controls or readouts.
+- Panels (`.panel`) are used only where they hold controls or readouts. Their heading marker is the Prajam Yam diamond.
 - Type:
-  - System sans; uppercase micro labels via `.label` (0.18em tracking).
-  - Telemetry in `.mono` with tabular numbers.
+  - Inter Variable + IBM Plex Sans Thai (bundled, no CDN). Mark Thai text with `lang="th"`.
+  - Uppercase micro labels via `.label`; telemetry in `.mono` with tabular numbers.
 - Components:
-  - `.btn` with `--primary`, `--lg`, `--sm` or `--quiet` modifiers.
+  - `.btn` (pill) with `--primary`, `--lg`, `--sm`, `--quiet`, `--danger`, `--stop` (emergency stop), and `--ink` / `--paper` on light surfaces.
   - `pill(text, tone)` with tone `ok|warn|err|idle|sim`.
   - `.kv` for key/value readouts.
   - `.source-badge` for content source.
-- Motion: use `--veil-fast` / `--veil-med` / `--veil-slow` (zeroed under reduced motion). Animate only to show state (boot checks, connection, selection).
+  - `companionCard()` in `screens/shared.ts` for Lom.
+- Motion: use `--veil-fast` / `--veil-med` / `--veil-slow` (zeroed under reduced motion). Animate only to show state, plus Lom's idle (breathing, blinking), which is off under reduced motion.
+
+## Lom, the companion (`src/brand/`, `services/companion.ts`)
+- Lom is presentation only. It never sends commands, never reads hardware directly, and never shows a number of its own.
+- Everything Lom says comes from `companionLine(state, caps)`. Add a situation there, with a test, not in a screen.
+- Draw Lom only through `mascot()` / `setMascot()` (2D) or `buildMascot3D()` (3D), so proportions stay consistent.
+- Never place Lom over a camera feed, a control or a safety readout. In 3D it appears only in the simulated preview, never in live.
+- On phones the tab bar is the screen nav. Keep touch targets ≥ 44 px.
+
+## Language (`src/app/i18n.ts`)
+- English is the default. Use `tr(en, th)` for navigation, Discover, Lom, Report and toasts. Switching remounts the current screen.
+- Keep telemetry, protocol terms (DRIVE, STATUS, HEAD, WebRTC) and hardware names in English.
+- Mark Thai text with `lang="th"` so IBM Plex Sans Thai applies.
 
 ## Three.js / WebXR
 - Units in the robot model: 1 = 10 cm, and the front faces +Z.

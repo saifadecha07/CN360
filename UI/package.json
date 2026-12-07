@@ -12,21 +12,24 @@
     "test": "vitest run",
     "mock": "node tools/mock-robot.mjs",
     "roverc": "node tools/roverc-bridge.mjs",
+    "bridge": "node tools/veil-bridge.mjs",
+    "bridge:mock": "node tools/veil-bridge.mjs --mock",
     "dev:https": "vite --mode https"
   },
   "dependencies": {
-    "three": "^0.186.1"
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/ibm-plex-sans-thai": "^5.3.0",
+    "three": "^0.186.1",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
     "@types/three": "^0.186.0",
     "@types/ws": "^8.18.2",
-    "axe-core": "^4.14.0",
     "jsdom": "^30.1.2",
     "playwright": "^1.64.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
-    "vitest": "^5.0.3",
-    "ws": "^8.22.0"
+    "vitest": "^5.0.3"
   }
 }

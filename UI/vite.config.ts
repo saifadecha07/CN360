@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => ({
     proxy: {
       "/ws": { target: `${robotSecure ? "wss" : "ws"}://${robotHost}`, ws: true, secure: false },
       "/cam": { target: `${robotSecure ? "https" : "http"}://${robotHost}`, changeOrigin: true, secure: false },
+      "/health": { target: `${robotSecure ? "https" : "http"}://${robotHost}`, changeOrigin: true, secure: false },
     },
   },
   build: {

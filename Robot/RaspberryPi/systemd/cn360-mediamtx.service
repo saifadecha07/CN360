@@ -1,0 +1,22 @@
+[Unit]
+Description=CN360 camera stream (MediaMTX, /cam/whep)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=cn360
+Group=cn360
+SupplementaryGroups=video
+WorkingDirectory=/opt/cn360/mediamtx
+ExecStart=/opt/cn360/mediamtx/mediamtx /etc/cn360/mediamtx.yml
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

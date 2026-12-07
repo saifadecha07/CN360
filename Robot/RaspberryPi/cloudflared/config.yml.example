@@ -1,0 +1,21 @@
+# /etc/cloudflared/config.yml — Cloudflare Tunnel on the Pi.
+# Replace the tunnel id, credentials filename and hostname.
+#
+#   cloudflared tunnel login
+#   cloudflared tunnel create veil-rover
+#   cloudflared tunnel route dns veil-rover rover.example.com
+#   sudo mkdir -p /etc/cloudflared
+#   sudo cp ~/.cloudflared/<TUNNEL-ID>.json /etc/cloudflared/
+#   sudo cp Robot/RaspberryPi/cloudflared/config.yml.example /etc/cloudflared/config.yml
+#   sudo cloudflared service install
+#
+# The tunnel terminates TLS at Cloudflare and forwards to the bridge on loopback.
+# The bridge token still gates the UI and /ws.
+
+tunnel: REPLACE_WITH_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_TUNNEL_ID.json
+
+ingress:
+  - hostname: rover.example.com
+    service: http://127.0.0.1:8765
+  - service: http_status:404

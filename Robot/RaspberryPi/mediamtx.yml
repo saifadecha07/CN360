@@ -1,0 +1,29 @@
+# MediaMTX for the CN360 Pi server (installed by install-pi-server.sh).
+# Pi Camera v2 (imx219) -> hardware H.264 -> WebRTC (WHEP).
+#
+# The WHEP endpoint listens on localhost only; code.py proxies it as /cam/whep on the
+# same origin as the UI (WORKING_PROCESS.md §2.3). WebRTC media goes straight to the
+# browser over UDP 8189.
+logLevel: info
+
+rtsp: no
+rtmp: no
+hls: no
+srt: no
+api: no
+
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcEncryption: no
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: ''
+webrtcIPsFromInterfaces: yes
+
+paths:
+  cam:
+    source: rpiCamera
+    rpiCameraWidth: 1280
+    rpiCameraHeight: 720
+    rpiCameraFPS: 30
+    rpiCameraBitrate: 3000000
+    rpiCameraIDRPeriod: 30

@@ -1,99 +1,156 @@
 # CN360 Project Structure
 
-The operator interface is a web app served by the Raspberry Pi and opened in the PICO 4 browser (WebXR) or a desktop browser. See [plan.md](plan.md) for the roadmap.
+The operator interface is **VEIL** — an immersive 3D VR robotics control room served by the Raspberry Pi (`https://<pi>:8443`) or Vercel (`https://veil-rho-six.vercel.app`) and opened in the PICO 4 browser (WebXR) or a desktop browser (Desktop Simulator). See [plan.md](plan.md) and [README.md](README.md) for the roadmap and full system overview.
 
-Items marked `(planned)` do not exist yet; `(empty)` exist but have no content.
+Items marked `(planned)` do not exist yet; `(empty)` exist but have no content; `(generated)` are build outputs ignored by git.
 
 ```text
 CN360/
-├── README.md
-├── PROJECT_STRUCTURE.md
-├── plan.md                                roadmap by phase
-├── WORKING_PROCESS.md                     team roles and per-person process
+├── README.md                              Project overview, VR Cockpit, Pi & PICO 4 setup, safety & tests
+├── PROJECT_STRUCTURE.md                   Complete repository file map (this file)
+├── plan.md                                Roadmap by phase
+├── WORKING_PROCESS.md                     Team roles, shared constants, and integration process
+├── .github/
+│   └── workflows/
+│       └── deploy-ui.yml                  GitHub Actions CI (npm test + npm run build) & Pages deploy on main
 ├── .claude/skills/
-│   ├── veil-ui/SKILL.md                   Claude Code conventions for UI/
-│   └── cn360-robot/SKILL.md               Claude Code conventions for Robot/ and TestTools/
-├── _docs/                                all project docs (merged from Docs/ + docs/)
+│   ├── veil-ui/SKILL.md                   Conventions for UI/
+│   ├── cn360-robot/SKILL.md               Conventions for Robot/ and TestTools/
+│   └── codebase-design/                   Design review guidelines
+├── _docs/                                 All project documentation, hardware BOM & streaming guides
+│   ├── README.md                          Documentation index
 │   ├── AUG.pdf
 │   ├── อุปกรณ์เพิ่มเติม.pdf
-│   ├── hardware.md                        BOM (RoverC base), power and wiring overview
-│   ├── pi-pinout.md                       Pi pins, I2C addresses (RoverC, ADS1115), wheel order, mecanum mixing
-│   ├── system-design.md                   system design: one Pi drives RoverC, LED and battery; front/rear cameras
-│   ├── tinkercad/                         Tinkercad demo circuit only (Uno stand-ins); not the real robot wiring
-│   ├── platform-prompt.md                 prompt for building the team progress-tracking platform
-│   ├── protocol.md                        command protocol v1 spec (draft, LIGHT = level 0..100)
-│   ├── robot 1.5.txt                      architecture summary and progress notes (Unity era)
-│   └── streaming/                         remote camera: architecture, deployment, security, troubleshooting, test report
+│   ├── RP-008341-DS-1-raspberry-pi-4-datasheet.pdf
+│   ├── hardware.md                        BOM (RoverC base, Pi 4B, Pi Camera), power and wiring overview
+│   ├── pi-pinout.md                       Pi pins, I2C addresses (RoverC 0x38, ADS1115 0x48), wheel order
+│   ├── system-architecture-map.md         End-to-end architecture map
+│   ├── system-design.md                   System design: Pi server, failsafes, front/rear cameras
+│   ├── fault-handling.md                  Power/thermal/camera/SD-card fault handling (/health)
+│   ├── protocol.md                        CN360 Command Protocol v1 spec (DRIVE, HEAD, LIGHT, STATUS, HELLO)
+│   ├── platform-prompt.md                 Team progress-tracking platform prompt
+│   ├── veil-redesign.md                   VEIL visual identity & redesign rationale
+│   ├── robot 1.5.txt                      Legacy architecture notes (Unity era)
+│   ├── presentations/                     Progress slide decks and generator scripts
+│   ├── screenshots/                       Historical UI screenshots
+│   ├── streaming/                         Remote camera VPS: architecture, deployment, security, troubleshooting
+│   └── tinkercad/                         Tinkercad demo circuits only (Uno stand-ins; not real robot wiring)
 ├── Robot/
-│   ├── RaspberryPi/
-│   │   ├── code.py                        (empty) HTTP(S) + WebSocket server, STATUS, WHEP proxy
-│   │   ├── video_publisher/               camera → H.264 → MediaMTX (RTSPS), auto-reconnect, systemd watchdog
-│   │   ├── install-publisher.sh           installs the veil-publisher systemd service
-│   │   ├── publisher.env.example          publisher settings (resolution, fps, bitrate, server, device id)
-│   │   ├── systemd/veil-publisher.service
-│   │   ├── pantilt/                       pan/tilt camera (SG90 ×2) + head tracking from PICO 4: MediaMTX config, systemd, README
-│   │   ├── tests/                         unittest for the publisher
-│   │   ├── protocol.py                    (planned) command parsing and validation
-│   │   ├── drive.py                       (planned) mecanum mix + 50 Hz I2C loop to RoverC + failsafe
-│   │   ├── light.py                       (planned) LIGHT → on-board ACT LED
-│   │   ├── battery.py                     (planned) ADS1115 → battery_v
-│   │   └── requirements.txt               (planned) aiohttp, smbus2
+│   ├── ESP32/                             M5StickC + RoverC Pro firmware (MicroPython & USB JSON)
+│   │   ├── README.md                      Wiring, flashing, calibration, speed modes, limits
+│   │   ├── code.py                        MicroPython Wi-Fi/USB TCP firmware with 300 ms failsafe
+│   │   ├── roverc.py                      Pure protocol/mecanum/servo math (unit-tested)
+│   │   ├── config.example.py              Example Wi-Fi/bridge config
+│   │   ├── tests/test_roverc.py           18 unittest cases for parsing, mixing, ramps, servos
+│   │   └── roverc_usb/                    Arduino USB JSON firmware for Plug & Play Pi tethering
+│   │       ├── README.md
+│   │       ├── roverc_usb.ino
+│   │       ├── config.example.h
+│   │       ├── src/
+│   │       └── tests/
+│   ├── RaspberryPi/                       Primary onboard robot controller & web/media host
+│   │   ├── README.md                      Plug & Play Pi setup, RoverC USB bridge, Cloudflare Tunnel, publisher
+│   │   ├── code.py                        aiohttp server: UI/dist, /ws (camera-first + RoverC), /health, /cam/whep
+│   │   ├── protocol.py                    Command parsing, clamping, seq gate, mecanum mix
+│   │   ├── hardware.py                    Pan/tilt servo (GPIO13 tilt PWM), ACT LED, I2C RoverC & UsbRoverC
+│   │   ├── health.py                      /health: under-voltage, temperature, camera server, disk & UI integrity
+│   │   ├── mediamtx.yml                   Pi camera -> H.264 -> WebRTC/WHEP on localhost:8889
+│   │   ├── install-pi-server.sh           Installs MediaMTX + Pi server + self-signed SAN cert + Wi-Fi profile
+│   │   ├── deploy-to-pi.sh                Builds UI/dist and pushes server + UI to a live Pi over SSH
+│   │   ├── install-roverc-bridge.sh       Installs Node veil-bridge systemd service
+│   │   ├── install-serial-link.sh         Installs USB serial adapter systemd service
+│   │   ├── install-publisher.sh           Installs remote RTSPS video publisher service
+│   │   ├── serial_link.py                 USB serial <-> loopback TCP adapter
+│   │   ├── roverc-bridge.env.example
+│   │   ├── serial-link.env.example
+│   │   ├── publisher.env.example
+│   │   ├── cloudflared/config.yml.example Public HTTPS tunnel config for PICO 4 WebXR
+│   │   ├── systemd/                       Systemd unit files (cn360-pi, cn360-mediamtx, plug-and-play, bridge, publisher)
+│   │   ├── video_publisher/               RTSPS camera publisher with token auth, backoff & watchdog
+│   │   ├── pantilt/                       SG90 pan/tilt prototype (control.py, vr_rtc.html, mediamtx.yml)
+│   │   ├── tests/                         unittest suite (test_usb_rover.py, test_video_publisher.py)
+│   │   ├── battery.py                     (planned) ADS1115 -> battery_v
+│   │   └── requirements.txt               (planned) aiohttp, smbus2 (installer uses apt packages)
 │   └── ROS2/
-│       └── code.py                        (empty) ROS 2 bridge (later phase)
-├── deployment/                            media relay VPS: MediaMTX + Caddy + coturn (Docker Compose), firewall, health timer
+│       └── code.py                        (empty) ROS 2 bridge (future phase)
+├── deployment/                            Remote media relay VPS (MediaMTX + Caddy + coturn + health timer)
+│   ├── README.md
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── caddy/Caddyfile
+│   ├── coturn/turnserver.conf
+│   ├── mediamtx/mediamtx.yml
+│   ├── scripts/{firewall.sh,healthcheck.sh}
+│   └── systemd/veil-media-health.{service,timer}
 ├── TestTools/
-│   ├── udp_receiver.py                    legacy UDP receiver for the Unity prototype
-│   ├── ws_client.py                       (planned) WebSocket test client
-│   └── test_protocol.py                   (planned) pytest for protocol.py
-├── UI/                                    VEIL operator interface (Vite + TypeScript + Three.js) — see UI/README.md
+│   ├── test_protocol.py                   pytest/unittest for Robot/RaspberryPi/protocol.py
+│   ├── test_health.py                     unittest/pytest for Robot/RaspberryPi/health.py
+│   └── ws_monitor.py                      WebSocket protocol traffic monitor
+├── UI/                                    VEIL Operator Interface (Vite 8 + TypeScript + Three.js + WebXR)
 │   ├── index.html
-│   ├── vercel.json                        static deploy of the live demo
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── vite.config.ts
+│   ├── vercel.json                        Vercel production deployment configuration
+│   ├── .env.stream.example                Vercel stream auth environment variables
+│   ├── README.md                          UI architecture, VR Cockpit, Desktop Simulator & tests
+│   ├── api/
+│   │   ├── _lib/streamAuth.js             Shared JWT/scrypt/HMAC session & rate-limit auth
+│   │   └── stream/{jwks,publish-token,session,token}.js
 │   ├── src/
-│   │   ├── main.ts                        boot, router, lazy-loaded 3D screens
-│   │   ├── app/                           store, router, session (link/video/loop), status labels
-│   │   ├── services/                      protocol v1, WebSocket transport, WHEP video, 20 Hz command
-│   │   │                                  loop, keyboard, locomotion, capabilities, readiness, hw tests
-│   │   ├── three/                         renderer, robot model, setup-lobby stage, crawlspace, XR view
-│   │   ├── screens/                       landing, command center, setup lobby, 360°/live immersive
-│   │   ├── ui/                            DOM helpers
-│   │   └── styles/                        design tokens + app styles
-│   ├── api/stream/                        Vercel functions: sign-in, viewer/publish JWTs, JWKS (remote camera)
-│   ├── tools/mock-robot.mjs               dev-only simulated robot (protocol v1, labelled SIMULATED)
-│   ├── tools/stream-admin.mjs             generates stream secrets (keys, password hashes, device keys)
-│   ├── tests/                             vitest unit/integration + tests/e2e/smoke.mjs (Playwright + axe)
-│   └── dist/                              (generated) static build the Pi serves
-├── WebApp/                                (planned — superseded by UI/) static files served by the Pi
-│   ├── index.html
-│   ├── style.css
-│   └── js/
-│       ├── main.js                        startup, 20 Hz command loop
-│       ├── input/
-│       │   ├── xrHead.js                  WebXR head pose → yaw/pitch/roll
-│       │   ├── xrGamepad.js               PICO controller joystick and buttons
-│       │   ├── mouseHead.js               mouse head-tracking simulator
-│       │   └── keyboard.js                WASD drive + light hotkeys
-│       ├── control/
-│       │   ├── commandManager.js          clamp, deadzone, smoothing, sequence
-│       │   ├── locomotion.js
-│       │   └── lighting.js
-│       ├── network/
-│       │   └── wsTransport.js             WebSocket with auto-reconnect
-│       ├── video/
-│       │   └── webrtcView.js              WebRTC video view
-│       └── ui/
-│           └── hud.js
-└── UnityProjects/                         legacy — Unity prototype, to be removed after milestone M2
+│   │   ├── main.ts                        Robot discovery (.local / 192.168.4.1 / manual IP / 1012 / 1013) & lazy loader
+│   │   ├── app/
+│   │   │   ├── i18n.ts                    Thai / English localization helpers
+│   │   │   ├── router.ts                  Hash router helpers
+│   │   │   └── store.ts                   Observable application state store
+│   │   ├── brand/                         VEIL logo, icons, Lom mascot SVG, Thai geometric patterns
+│   │   ├── cockpit/                       VEIL 3D Fixed VR Cockpit & Shared Control Layer
+│   │   │   ├── palette.ts                 Obsidian/Burgundy/Gold/Ivory palette & Canvas2D architectural helpers
+│   │   │   ├── headMapper.ts              Relative head pose mapper, smoothing, hardware limits & capability check
+│   │   │   ├── safetyController.ts        Shared DRIVE/VEIL mode & E-STOP safety controller (VR + PC)
+│   │   │   ├── tourGuide.ts               7-stop Guided Cockpit Tour & VR Controls Guide state controller
+│   │   │   ├── panelRenderer.ts           Canvas2D renderers for 3D cockpit displays, VR HUD & controller guide
+│   │   │   ├── cockpitRoom.ts             3D fixed control room geometry, displays, desk, E-STOP, beacon & pointer
+│   │   │   ├── xrInteraction.ts           PICO 4 WebXR laser raycasting, local 3D controllers, LEDs, haptics & mouse raycast
+│   │   │   └── cockpitView.ts             Unified Three.js + WebXR session manager & Desktop Simulator look/zoom
+│   │   ├── screens/
+│   │   │   └── driveRoom.ts               Cockpit mount, command loop, health monitor, video stream & desktop HUD
+│   │   ├── services/
+│   │   │   ├── capabilities.ts            Browser WebGL/WebXR/HTTPS/WebRTC capability detection
+│   │   │   ├── commandLoop.ts             20 Hz DRIVE/HEAD/LIGHT protocol scheduler & disarm safety
+│   │   │   ├── companion.ts               Lom companion message logic
+│   │   │   ├── config.ts                  Endpoint & token URL/localStorage resolution
+│   │   │   ├── discovery.ts               WebSocket robot probing (available / busy 1013 / not-ready 1012)
+│   │   │   ├── hardwareTests.ts           Actuator diagnostic test sequences
+│   │   │   ├── health.ts                  GET /health polling monitor
+│   │   │   ├── locomotion.ts              Thumbstick shaping, expo curve, gamepad reading & quatToHead
+│   │   │   ├── notifications.ts           Session event toast rules
+│   │   │   ├── protocol.ts                CN360 Protocol v1 encoder/parser & SeqCounter
+│   │   │   ├── readiness.ts               System readiness checklist evaluator
+│   │   │   ├── sessionLog.ts              Session event timeline buffer
+│   │   │   ├── streamAuth.ts              Direct vs Remote (Vercel JWT) WHEP source selection
+│   │   │   ├── transport.ts               RobotLink WebSocket client (1013/4001/takeover/backoff)
+│   │   │   ├── video.ts                   WebRTC WHEP client for MediaMTX
+│   │   │   └── wireLog.ts                 In-memory protocol frame log
+│   │   ├── three/
+│   │   │   ├── renderer.ts                Shared WebGLRenderer + PMREM environment + resource disposal
+│   │   │   ├── immersiveView.ts           Legacy 360° pavilion view module
+│   │   │   ├── pavilion.ts                3D Thai pavilion geometry
+│   │   │   ├── crawlspace.ts              Simulated crawlspace preview environment
+│   │   │   ├── mascot3d.ts                3D Lom companion model
+│   │   │   └── thaiTextures.ts            Procedural Thai inlay CanvasTextures
+│   │   ├── styles/veil.css                VEIL UI & Desktop Simulator styles
+│   │   └── ui/dom.ts                      Lightweight DOM builder helpers
+│   ├── tools/
+│   │   ├── mock-robot.mjs                 Simulated Protocol v1 WebSocket server (no video)
+│   │   ├── veil-bridge.mjs                HTTP(S)/WSS bridge to M5StickC TCP + static UI server
+│   │   ├── roverc-bridge.mjs              Bridge for stock RoverC firmware (:81)
+│   │   ├── stream-admin.mjs               Stream JWT/key generator
+│   │   └── stream-dev-server.mjs          Local Vercel /api/stream/* stand-in
+│   ├── tests/                             20 Vitest suites (149 tests) + Playwright E2E smoke.mjs
+│   └── dist/                              (generated) Production build served by Pi & Vercel
+└── UnityProjects/                         legacy — original Unity prototype kept for reference
     └── CN360_Robot_Rescue_VR/
-        ├── Assets/
-        │   ├── Scenes/SampleScene.unity
-        │   └── Scripts/
-        │       ├── UdpHeadSender.cs
-        │       ├── Control/CommandManager.cs
-        │       ├── Input/HeadTracker.cs
-        │       ├── Input/MouseHeadSimulator.cs
-        │       └── Network/UdpTransport.cs
-        ├── Packages/
-        └── ProjectSettings/
 ```
 
-> Unity `.meta` files, `Logs/`, `UserSettings/`, `.vs/`, generated `.csproj`/`.sln` files, `UpgradeLog.htm` and `UI/node_modules/` are omitted from this overview. Unity `Logs/`, `.vs/` and `UserSettings/` are currently committed and should be removed from git.
+> Ignored runtime/generated artifacts (`.env.local`, `.vercel/`, `UI/dist/`, `UI/node_modules/`, `*.pem`, `Robot/ESP32/roverc_usb/config.h`, `__pycache__/`, `.pytest_cache/`, `.DS_Store`, `UI/tests/e2e/screenshots/`) are excluded by `.gitignore`.

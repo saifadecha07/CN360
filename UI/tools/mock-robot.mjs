@@ -73,8 +73,17 @@ let outSeq = 0;
 
 wss.on("connection", (ws, req) => {
   if (operator && operator.readyState === operator.OPEN) {
-    ws.close(1013, "Another operator is already connected");
-    return;
+    // ?takeover=1: stop, then hand control to the new tab; 4001 tells the old one not to grab it back.
+    if (!new URL(req.url ?? "/", "http://x").searchParams.has("takeover")) {
+      ws.close(1013, "Another operator is already connected");
+      return;
+    }
+    const old = operator;
+    operator = null;
+    state.moving = false;
+    state.drive = { linear: 0, angular: 0, mode: 1 };
+    console.log("[mock] operator takeover → DRIVE 0,0");
+    old.close(4001, "Control taken over by another operator");
   }
   operator = ws;
   state.ackSeq = 0;

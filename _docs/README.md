@@ -21,6 +21,8 @@
   * รูปแบบคำสั่งการเคลื่อนที่ `DRIVE,seq,linear,angular,boost,strafe` รองรับ Mecanum Holonomic Drive
   * คำสั่งมุมมองกล้อง `HEAD,seq,yaw,pitch,roll` และคำสั่งควบคุมไฟ `LIGHT,seq,level`
   * การตอบกลับสถานะของหุ่นยนต์ `STATUS` และกฎความปลอดภัย (Watchdog & Failsafe)
+* **[การรับมือเหตุผิดปกติ (fault-handling.md)](fault-handling.md)** — ไฟตก, Pi รีบูต, ไฟล์เสีย, กล้องล่ม, แท็บแย่งสิทธิ์, `/health`
+* **[การออกแบบ VEIL ใหม่: แบรนด์ มาสคอต Lom และระบบดีไซน์ (veil-redesign.md)](veil-redesign.md)** — ผลตรวจระบบ, แผนผังฟีเจอร์, มาสคอต, รายงานการคงฮาร์ดแวร์
 
 ---
 

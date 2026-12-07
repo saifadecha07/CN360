@@ -1,14 +1,14 @@
 /**
  * 20 Hz command loop (plan.md Phase 2).
  * - HEAD is sent every tick only while the head link is enabled.
- * - DRIVE is sent every tick only while driving is armed. When disarmed we stop
+ * - DRIVE is sent for armed driving or view-following base rotation. When both are off we stop
  *   sending, so the Pi's 300 ms failsafe halts the motors; we also send one
  *   explicit zero DRIVE on disarm.
  * - LIGHT is sent on change and then refreshed once per second. Nothing is sent
  *   until the operator first changes lighting, so connecting never overrides
  *   the robot's own light state.
  */
-import { encodeDrive, encodeHead, encodeLight, SEND_RATE_HZ } from "./protocol";
+import { encodeDrive, encodeHead, encodeLight, SEND_RATE_HZ, clamp } from "./protocol";
 import type { Store } from "../app/store";
 import type { RobotLink } from "./transport";
 
@@ -34,9 +34,9 @@ export class CommandLoop {
     this.disarm();
   }
 
-  disarm(): void {
-    if (this.store.state.control.driveArmed || this.wasArmed) {
-      this.store.patch("control", { driveArmed: false, drive: { linear: 0, angular: 0, strafe: 0 } });
+  disarm(stopViewFollowing = true): void {
+    if (this.store.state.control.driveArmed || this.store.state.control.headLink || this.wasArmed) {
+      this.store.patch("control", { driveArmed: false, headLink: stopViewFollowing ? false : this.store.state.control.headLink, drive: { linear: 0, angular: 0, strafe: 0 } });
       this.emit(encodeDrive(this.link.seq.next(), { linear: 0, angular: 0, speedMode: 1 }));
       this.wasArmed = false;
     }
@@ -47,11 +47,18 @@ export class CommandLoop {
     if (!this.link.connected) return;
     const c = this.store.state.control;
 
-    if (c.headLink) this.emit(encodeHead(this.link.seq.next(), c.head));
+    if (c.headLink) this.emit(encodeHead(this.link.seq.next(), { ...c.head, yaw: 0 }));
 
-    if (c.driveArmed) {
+    if (c.driveArmed || c.headLink) {
       this.wasArmed = true;
-      this.emit(encodeDrive(this.link.seq.next(), { ...c.drive, speedMode: c.speedMode }));
+      // Yaw acts as a turn-rate control. The base can keep turning through 360°.
+      // View following authorizes base yaw. Translation still requires Drive armed.
+      const yaw = c.headLink ? c.head.yaw : 0;
+      const headTurn = Math.abs(yaw) <= 8 ? 0 : Math.sign(yaw) * Math.min(0.8, (Math.abs(yaw) - 8) / 37 * 0.8);
+      const drive = c.driveArmed ? c.drive : { linear: 0, angular: 0, strafe: 0 };
+      const angular = headTurn || drive.angular;
+      const linear = Math.abs(angular) > 0.01 ? 0 : drive.linear;
+      this.emit(encodeDrive(this.link.seq.next(), { linear, angular: clamp(angular, -1, 1), strafe: 0, speedMode: c.speedMode }));
     } else if (this.wasArmed) {
       this.disarm();
     }

@@ -9,6 +9,13 @@ Robot/RaspberryPi/publisher.env
 # Python
 __pycache__/
 *.pyc
+Robot/ESP32/config.py
 
 # OS
 .DS_Store
+
+# Local RoverC Wi-Fi credentials
+/Robot/ESP32/roverc_usb/config.h
+
+# Unity-generated shader worker logs
+/UnityProjects/**/Logs/shadercompiler-AssetImportWorker*.log

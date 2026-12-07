@@ -1,0 +1,23 @@
+[Unit]
+Description=CN360 robot server (VEIL UI, /ws, /cam proxy, drive loop)
+After=network-online.target cn360-mediamtx.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Root: writes sysfs (ACT LED trigger, hardware PWM export) and /dev/i2c-1.
+User=root
+WorkingDirectory=/opt/cn360/server
+Environment=CN360_ALLOW_ORIGINS=https://veil-rho-six.vercel.app
+# Refuse to "run" a server file that a power cut left empty: fail loudly instead of exiting 0.
+ExecStartPre=/usr/bin/test -s /opt/cn360/server/code.py -a -s /opt/cn360/server/protocol.py -a -s /opt/cn360/server/hardware.py -a -s /opt/cn360/server/health.py
+ExecStart=/usr/bin/python3 /opt/cn360/server/code.py --port 8443 --cert /etc/cn360/cert.pem --key /etc/cn360/key.pem --http-port 8080 --dist /opt/cn360/dist
+Restart=always
+RestartSec=2
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

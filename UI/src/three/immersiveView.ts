@@ -13,17 +13,37 @@
 import * as THREE from "three";
 import { createRenderer, disposeTree, type RendererHandle } from "./renderer";
 import { buildCrawlspace, type Crawlspace } from "./crawlspace";
+import { buildPavilion } from "./pavilion";
+import { buildMascot3D, type Mascot3D } from "./mascot3d";
+import { mascotSVG, type MascotPose } from "../brand/mascot";
 import { LIMITS, clamp } from "../services/protocol";
-import { quatToHead, sticksToMecanum } from "../services/locomotion";
+import { buttonPressed, quatToHead, readThumbstick, stickToDrive } from "../services/locomotion";
 
 export type ContentSource = "simulated" | "recorded" | "live";
+
+/** Raw controller state, surfaced in the HUD and the desktop test bench. */
+export interface XRInputState {
+  hand: string;
+  x: number;
+  y: number;
+  grip: boolean;
+  source: "stick" | "touchpad" | "none";
+}
 
 export interface ImmersiveCallbacks {
   onHead(h: { yaw: number; pitch: number; roll: number }): void;
   onXRChange(presenting: boolean): void;
-  /** XR controller input. Drive only reported while the left grip (dead-man) is held. */
-  onXRInput(i: { drive: { linear: number; angular: number; strafe: number } | null; toggleLight: boolean }): void;
+  /** XR controller input. Drive only reported while the grip (dead-man) is held. */
+  onXRInput(i: { drive: { linear: number; angular: number; strafe: number } | null; toggleLight: boolean; input: XRInputState }): void;
   hudLines(): string[];
+  /** Optional world-locked info panel in XR (to the left): preflight checks + Lom's line. */
+  panel?(): XRPanel;
+}
+
+export interface XRPanel {
+  title: string;
+  rows: Array<{ label: string; state: "pass" | "pending" | "fail" | "info"; detail?: string }>;
+  lom?: { pose: MascotPose; title: string; text: string };
 }
 
 const DEG = Math.PI / 180;
@@ -47,8 +67,16 @@ export class ImmersiveView {
   private cleanup: Array<() => void> = [];
   private session: XRSession | null = null;
   private prevButtons = new Map<string, boolean>();
+  private prevGrip = false;
+  /** Lom, the companion. Simulated preview only; never in the live view. */
+  private lom: Mascot3D | null = null;
+  private lomWanted = true;
+  private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** World-locked side panel for XR (HTML is invisible in a headset). */
+  private info: { mesh: THREE.Mesh; tex: THREE.CanvasTexture; ctx: CanvasRenderingContext2D; last: number; key: string } | null = null;
+  private lomImages = new Map<MascotPose, HTMLImageElement>();
 
-  constructor(private host: HTMLElement, private cb: ImmersiveCallbacks) {
+  constructor(private host: HTMLElement, private cb: ImmersiveCallbacks, initialSource: ContentSource = "simulated") {
     this.handle = createRenderer(host, { xr: true });
     const r = this.handle.renderer;
     r.xr.setReferenceSpaceType("local");
@@ -57,7 +85,7 @@ export class ImmersiveView {
     this.scene.fog = new THREE.Fog(0x050506, 4, 22);
 
     // Live screen (16:9) placed 3 m away; follows commanded pan/tilt.
-    this.noSignal = this.textTexture(["NO SIGNAL", "Waiting for robot camera"]);
+    this.noSignal = this.textTexture(["VEIL · 360°", "Waiting for robot camera"]);
     this.screen = new THREE.Mesh(
       new THREE.PlaneGeometry(3.2, 1.8),
       new THREE.MeshBasicMaterial({ map: this.noSignal, toneMapped: false }),
@@ -67,15 +95,8 @@ export class ImmersiveView {
     pivot.name = "screen-pivot";
     pivot.add(this.screen);
     this.liveRoot.add(pivot);
-    const shell = new THREE.Mesh(
-      new THREE.SphereGeometry(30, 48, 24),
-      new THREE.MeshBasicMaterial({ color: 0x0b0b0d, side: THREE.BackSide, wireframe: false }),
-    );
-    const grid = new THREE.Mesh(
-      new THREE.SphereGeometry(29.5, 36, 18),
-      new THREE.MeshBasicMaterial({ color: 0x2a2a2e, wireframe: true, transparent: true, opacity: 0.35 }),
-    );
-    this.liveRoot.add(shell, grid);
+    // A still, dark Thai pavilion frames the feed (no motion: VR comfort).
+    this.liveRoot.add(buildPavilion());
 
     // HUD panel used inside XR (HTML overlays are not visible in a headset).
     const c = document.createElement("canvas");
@@ -91,7 +112,21 @@ export class ImmersiveView {
     this.scene.add(hudMesh);
     this.hud = { mesh: hudMesh, tex, ctx: c.getContext("2d")!, last: 0 };
 
-    this.setSource("simulated");
+    if (cb.panel) {
+      const pc = document.createElement("canvas");
+      pc.width = 720; pc.height = 900;
+      const ptex = new THREE.CanvasTexture(pc);
+      ptex.colorSpace = THREE.SRGBColorSpace;
+      const pmesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.8, 1.0),
+        new THREE.MeshBasicMaterial({ map: ptex, transparent: true, toneMapped: false }),
+      );
+      pmesh.visible = false;
+      this.scene.add(pmesh);
+      this.info = { mesh: pmesh, tex: ptex, ctx: pc.getContext("2d")!, last: 0, key: "" };
+    }
+
+    this.setSource(initialSource);
     this.bindDesktopLook();
 
     this.handle.onResize((w, h) => {
@@ -107,6 +142,7 @@ export class ImmersiveView {
   setSource(src: ContentSource, video?: HTMLVideoElement): void {
     this.source = src;
     this.scene.remove(this.liveRoot);
+    if (this.lom) this.scene.remove(this.lom.group);
     if (this.crawl) this.scene.remove(this.crawl.group);
     this.scene.background = new THREE.Color(0x050506);
 
@@ -117,6 +153,7 @@ export class ImmersiveView {
       }
       this.scene.add(this.crawl.group);
       this.scene.fog = new THREE.Fog(0x050506, 3, 20);
+      this.placeCompanion();
     } else if (src === "recorded" && this.recordedTex) {
       this.scene.background = this.recordedTex;
       this.scene.fog = null;
@@ -155,6 +192,23 @@ export class ImmersiveView {
     }
   }
 
+  /** Show or hide Lom in the simulated preview. Ignored in live and recorded views. */
+  setCompanion(visible: boolean): void {
+    this.lomWanted = visible;
+    if (this.source === "simulated") this.placeCompanion();
+  }
+
+  private placeCompanion(): void {
+    if (!this.lomWanted) { if (this.lom) this.scene.remove(this.lom.group); return; }
+    if (!this.lom) {
+      this.lom = buildMascot3D(0.38);
+      // Standing on the crawlspace floor, ahead and to the left: visible, never centred.
+      this.lom.group.position.set(-0.5, -0.28, -1.55);
+      this.lom.group.lookAt(0, -0.28, 0);
+    }
+    this.scene.add(this.lom.group);
+  }
+
   setHeadlight(level01: number): void {
     this.crawl?.setHeadlight(level01);
   }
@@ -182,11 +236,14 @@ export class ImmersiveView {
     session.addEventListener("end", () => {
       this.session = null;
       this.yawOffset = 0;
+      this.prevGrip = false;
       this.hud.mesh.visible = false;
+      if (this.info) this.info.mesh.visible = false;
       this.cb.onXRChange(false);
     });
     await this.handle.renderer.xr.setSession(session);
     this.hud.mesh.visible = true;
+    if (this.info) { this.info.mesh.visible = true; this.info.key = ""; }
     this.cb.onXRChange(true);
   }
 
@@ -257,8 +314,11 @@ export class ImmersiveView {
     pivot.rotation.y = THREE.MathUtils.damp(pivot.rotation.y, ty, 8, dt);
     pivot.rotation.x = THREE.MathUtils.damp(pivot.rotation.x, tp, 8, dt);
 
+    if (this.lom?.group.parent) this.lom.update(this.clock.elapsedTime, this.reducedMotion);
+
     if (this.presenting) {
       this.updateHud();
+      this.updateInfoPanel();
       if (frame) this.readControllers(frame);
     }
     this.handle.renderer.render(this.scene, this.camera);
@@ -279,58 +339,137 @@ export class ImmersiveView {
     this.hud.last = now;
     const g = this.hud.ctx;
     g.clearRect(0, 0, 1024, 256);
-    g.fillStyle = "rgba(10,10,12,0.78)";
-    g.beginPath(); g.roundRect(0, 0, 1024, 256, 40); g.fill();
-    g.fillStyle = "#f2f1ee";
+    // Monochrome glass: rounded panel, Prajam Yam diamond marker, status colour only for LIVE / DRIVING.
+    roundRect(g, 2, 2, 1020, 252, 36);
+    g.fillStyle = "rgba(9,9,9,0.86)"; g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.16)"; g.lineWidth = 2; g.stroke();
     const lines = this.cb.hudLines();
-    g.font = "600 34px system-ui, sans-serif";
-    g.fillText(lines[0] ?? "", 44, 70);
-    g.font = "400 30px ui-monospace, monospace";
-    g.fillStyle = "#b4b6bb";
-    lines.slice(1, 4).forEach((l, i) => g.fillText(l, 44, 124 + i * 46));
+    const live = /^LIVE/.test(lines[0] ?? "");
+    g.save();
+    g.translate(54, 52); g.rotate(Math.PI / 4);
+    g.strokeStyle = live ? "#8fcfa6" : "#f5f5f3"; g.lineWidth = 3; g.strokeRect(-8, -8, 16, 16);
+    g.restore();
+    g.font = "700 32px Inter Variable, Inter, system-ui, sans-serif";
+    g.fillStyle = "#f5f5f3";
+    g.fillText((lines[0] ?? "").toUpperCase(), 84, 63);
+    g.fillStyle = "rgba(255,255,255,0.12)"; g.fillRect(40, 88, 944, 2);
+    g.font = "500 27px Inter Variable, Inter, system-ui, sans-serif";
+    lines.slice(1, 4).forEach((l, i) => {
+      g.fillStyle = /DRIVING/.test(l) ? "#ee8576" : "#bdbdbb";
+      g.fillText(l, 40, 132 + i * 42);
+    });
     this.hud.tex.needsUpdate = true;
+  }
+
+  /** World-locked 55° to the left of "forward" (follows recenter), so it never covers the feed. */
+  private updateInfoPanel(): void {
+    const info = this.info;
+    if (!info || !this.cb.panel) return;
+    // Forward after a recenter is rotation -yawOffset (head yaw + = right), as for the live screen.
+    const a = (55 - this.yawOffset) * DEG;
+    const d = 1.7;
+    const base = this.handle.renderer.xr.getCamera().position;
+    info.mesh.position.set(-Math.sin(a) * d, base.y - 0.1, -Math.cos(a) * d);
+    info.mesh.lookAt(0, base.y - 0.1, 0);
+
+    const now = performance.now();
+    if (now - info.last < 1000) return;
+    info.last = now;
+    const p = this.cb.panel();
+    const key = JSON.stringify(p);
+    if (key === info.key) return;
+    info.key = key;
+    const img = p.lom ? this.lomImage(p.lom.pose, () => { info.key = ""; info.last = 0; }) : null;
+    drawInfoPanel(info.ctx, p, img);
+    info.tex.needsUpdate = true;
+  }
+
+  private lomImage(pose: MascotPose, onLoad: () => void): HTMLImageElement {
+    let img = this.lomImages.get(pose);
+    if (!img) {
+      img = new Image(200, 240);
+      img.onload = onLoad;
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(mascotSVG({ pose }).replace("<svg ", '<svg width="200" height="240" '))}`;
+      this.lomImages.set(pose, img);
+    }
+    return img;
   }
 
   private readControllers(_frame: XRFrame): void {
     const session = this.session;
     if (!session) return;
+    const sources = [...session.inputSources];
+    // Left hand is the driving hand. If a runtime exposes only one controller,
+    // use whichever hand it reports rather than silently disabling driving.
+    const left = sources.find((s) => s.handedness === "left" && s.gamepad);
+    const right = sources.find((s) => s.handedness === "right" && s.gamepad);
+    const driveSrc = left ?? right ?? null;
+
     let drive: { linear: number; angular: number; strafe: number } | null = null;
     let toggleLight = false;
-    let leftStick: { x: number; y: number } | null = null;   // set only while the left grip is held
-    let rightStick = { x: 0, y: 0 };
-    for (const src of session.inputSources) {
+    const diag: XRInputState = { hand: driveSrc?.handedness ?? "none", x: 0, y: 0, grip: false, source: "none" };
+
+    if (driveSrc?.gamepad) {
+      const gp = driveSrc.gamepad;
+      const stick = readThumbstick(gp);
+      const grip = buttonPressed(gp, 1); // xr-standard: buttons[1] = squeeze/grip
+      diag.hand = driveSrc.handedness;
+      diag.x = stick.x;
+      diag.y = stick.y;
+      diag.grip = grip;
+      diag.source = stick.source;
+      if (grip) {
+        // Thumbstick is forward/back only; head yaw rotates the base in place.
+        drive = { ...stickToDrive(0, stick.y), strafe: 0 };
+        if (!this.prevGrip) this.pulse(gp);
+      }
+      this.prevGrip = grip;
+    }
+
+    for (const src of sources) {
       const gp = src.gamepad;
       if (!gp) continue;
       const edge = (i: number) => {
         const key = `${src.handedness}:${i}`;
-        const now = !!gp.buttons[i]?.pressed;
+        const now = buttonPressed(gp, i);
         const was = this.prevButtons.get(key) ?? false;
         this.prevButtons.set(key, now);
         return now && !was;
       };
       if (src.handedness === "left") {
-        // xr-standard: axes[2], axes[3] = thumbstick. buttons[1] = grip (dead-man switch).
-        if (gp.buttons[1]?.pressed) leftStick = { x: gp.axes[2] ?? 0, y: gp.axes[3] ?? 0 };
         if (edge(5)) this.exitXR();            // Y button
       } else if (src.handedness === "right") {
-        rightStick = { x: gp.axes[2] ?? 0, y: gp.axes[3] ?? 0 };  // rotate, only while the left grip is held
-        if (edge(4)) toggleLight = true;      // A button
-        if (edge(5)) this.recenter();         // B button
+        if (edge(4)) toggleLight = true;       // A button
+        if (edge(5)) this.recenter();          // B button
       }
     }
-    if (leftStick) drive = sticksToMecanum(leftStick, rightStick);
-    this.cb.onXRInput({ drive, toggleLight });
+    this.cb.onXRInput({ drive, toggleLight, input: diag });
+  }
+
+  /** Short haptic tick when the dead-man is squeezed. Not all runtimes have actuators. */
+  private pulse(gp: Gamepad): void {
+    try {
+      const actuators = (gp as Gamepad & { hapticActuators?: Array<{ pulse?: (value: number, duration: number) => Promise<boolean> }> }).hapticActuators;
+      void actuators?.[0]?.pulse?.(0.35, 40)?.catch?.(() => {});
+    } catch { /* haptics are optional */ }
   }
 
   private textTexture(lines: string[]): THREE.CanvasTexture {
     const c = document.createElement("canvas");
     c.width = 1280; c.height = 720;
     const g = c.getContext("2d")!;
-    g.fillStyle = "#0b0b0d"; g.fillRect(0, 0, 1280, 720);
-    g.strokeStyle = "rgba(242,241,238,0.15)"; g.lineWidth = 2; g.strokeRect(40, 40, 1200, 640);
+    g.fillStyle = "#070707"; g.fillRect(0, 0, 1280, 720);
+    // Faint ventilation-lattice texture, so "no signal" never looks like a black frame of video.
+    g.strokeStyle = "rgba(255,255,255,0.045)"; g.lineWidth = 1.5;
+    for (let y = 0; y < 720; y += 48) for (let x = 0; x < 1280; x += 48) {
+      g.strokeRect(x + 6, y + 6, 36, 36);
+      g.beginPath(); g.moveTo(x + 24, y + 12); g.lineTo(x + 24, y + 36); g.moveTo(x + 12, y + 24); g.lineTo(x + 36, y + 24); g.stroke();
+    }
+    roundRect(g, 40, 40, 1200, 640, 40);
+    g.strokeStyle = "rgba(245,245,243,0.4)"; g.lineWidth = 3; g.stroke();
     g.textAlign = "center";
-    g.fillStyle = "#f2f1ee"; g.font = "300 84px system-ui, sans-serif"; g.fillText(lines[0], 640, 360);
-    g.fillStyle = "#85888f"; g.font = "400 34px system-ui, sans-serif"; g.fillText(lines[1] ?? "", 640, 430);
+    g.fillStyle = "#f5f5f3"; g.font = "700 76px Inter Variable, Inter, system-ui, sans-serif"; g.fillText(lines[0].toUpperCase(), 640, 360);
+    g.fillStyle = "#8c8c8a"; g.font = "500 30px Inter Variable, Inter, system-ui, sans-serif"; g.fillText(lines[1] ?? "", 640, 430);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -341,11 +480,73 @@ export class ImmersiveView {
     this.cleanup.forEach((f) => f());
     this.videoTex?.dispose();
     this.recordedTex?.dispose();
+    this.lom?.dispose();
+    if (this.info) { this.info.tex.dispose(); this.scene.remove(this.info.mesh); (this.info.mesh.material as THREE.Material).dispose(); this.info.mesh.geometry.dispose(); }
+    if (this.lom) this.scene.remove(this.lom.group);
     if (this.crawl) disposeTree(this.crawl.group);
+    disposeTree(this.liveRoot);
     disposeTree(this.scene);
     this.handle.dispose();
     this.host.replaceChildren();
   }
 
   get currentSource(): ContentSource { return this.source; }
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function wrap(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lh: number, maxLines: number): void {
+  const words = text.split(" ");
+  let line = "", n = 0;
+  for (const w of words) {
+    const t = line ? `${line} ${w}` : w;
+    if (g.measureText(t).width > maxW && line) {
+      g.fillText(n === maxLines - 1 ? `${line}…` : line, x, y + n * lh);
+      if (++n >= maxLines) return;
+      line = w;
+    } else line = t;
+  }
+  if (line) g.fillText(line, x, y + n * lh);
+}
+
+/** Draw the XR side panel (720 × 900). Exported for visual checks without a headset. */
+export function drawInfoPanel(g: CanvasRenderingContext2D, p: XRPanel, img: HTMLImageElement | null): void {
+  const W = 720, H = 900;
+  g.clearRect(0, 0, W, H);
+  roundRect(g, 2, 2, W - 4, H - 4, 44);
+  g.fillStyle = "rgba(9,9,9,0.9)"; g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.16)"; g.lineWidth = 2; g.stroke();
+  g.textAlign = "left";
+  g.fillStyle = "#8c8c8a"; g.font = "600 22px Inter Variable, Inter, system-ui, sans-serif";
+  g.fillText(p.title.toUpperCase(), 48, 70);
+  let y = 120;
+  const dot: Record<string, string> = { pass: "#8fcfa6", fail: "#ee8576", pending: "#ddc77c", info: "#8c8c8a" };
+  for (const r of p.rows.slice(0, 8)) {
+    g.beginPath(); g.arc(60, y - 9, 9, 0, Math.PI * 2);
+    if (r.state === "info") { g.strokeStyle = dot.info; g.lineWidth = 2; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]); }
+    else { g.fillStyle = dot[r.state]; g.fill(); }
+    g.fillStyle = "#f5f5f3"; g.font = "600 28px Inter Variable, Inter, system-ui, sans-serif";
+    g.fillText(r.label, 86, y);
+    if (r.detail) {
+      g.fillStyle = "#8c8c8a"; g.font = "500 20px Inter Variable, Inter, system-ui, sans-serif";
+      g.fillText(r.detail.length > 46 ? `${r.detail.slice(0, 45)}…` : r.detail, 86, y + 28);
+    }
+    y += 70;
+  }
+  if (p.lom) {
+    g.fillStyle = "rgba(255,255,255,0.1)"; g.fillRect(48, H - 250, W - 96, 2);
+    if (img?.complete && img.naturalWidth) g.drawImage(img, 40, H - 225, 150, 180);
+    g.fillStyle = "#f5f5f3"; g.font = "600 28px Inter Variable, Inter, system-ui, sans-serif";
+    wrap(g, p.lom.title, 210, H - 190, W - 260, 34, 2);
+    g.fillStyle = "#bdbdbb"; g.font = "500 22px Inter Variable, Inter, system-ui, sans-serif";
+    wrap(g, p.lom.text, 210, H - 115, W - 260, 28, 3);
+  }
 }

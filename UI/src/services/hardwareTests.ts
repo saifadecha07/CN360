@@ -46,12 +46,12 @@ export class HardwareTests {
 
   async panTilt(): Promise<void> {
     if (!this.guard("pantilt")) return;
-    this.store.setTest("pantilt", { status: "running", detail: "Sweeping camera: left, right, up, down, centre" });
-    const poses: Array<[number, number]> = [[-30, 0], [30, 0], [0, 15], [0, -15], [0, 0]];
+    this.store.setTest("pantilt", { status: "running", detail: "Testing tilt: up, down, centre. Test base rotation with Drive armed." });
+    const poses: Array<[number, number]> = [[0, 15], [0, -15], [0, 0]];
     const lines = poses.flatMap(([yaw, pitch]) =>
       Array.from({ length: 12 }, () => (s: number) => encodeHead(s, { yaw, pitch, roll: 0 })));
     const last = await this.send(lines, 50);
-    await this.finish("pantilt", last, "camera sweep left, right, up and down");
+    await this.finish("pantilt", last, "camera tilt up and down");
   }
 
   async motors(): Promise<void> {

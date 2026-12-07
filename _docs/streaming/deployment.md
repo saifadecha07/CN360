@@ -162,15 +162,8 @@ journalctl -u veil-publisher -f
 
 ## 6. End-to-end verification
 
-1. Open `https://veil.example.com/#/watch` → sign in → **Live** within a few seconds. Open *Diagnostics*: the route should be `Direct · UDP`.
-2. Run the automated checks from a workstation **on a different network than the VPS** (e.g. a phone hotspot):
-   ```bash
-   cd UI
-   BASE_URL=https://veil.example.com VIEWER_USER=alice VIEWER_PASS='…' \
-     CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-     node tests/e2e/stream-e2e.mjs
-   ```
-   Then repeat with `FORCE_RELAY=1`. This proves the TURN path; it is the one check that could not be done before deployment.
+1. Verify that the Pi publisher reports an active MediaMTX stream and that the viewer API issues a token for the intended path.
+2. Use a WHEP viewer with that token to verify direct playback and forced TURN relay from a separate network. VEIL's former camera-only route and its browser test have been retired. The current site verifies LAN camera playback through the drive room.
 3. Measure glass-to-glass latency with a real camera. Film a millisecond stopwatch on a screen, put the viewer next to it, and photograph both. Repeat on Wi-Fi and 4G.
 4. Pull the Pi's network cable for 30 s, then reconnect. The viewer should show *Reconnecting/Offline*, then *Live* again without a reload.
 5. Record the results in [test-report.md](test-report.md).

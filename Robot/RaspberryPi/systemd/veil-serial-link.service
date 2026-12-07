@@ -1,0 +1,32 @@
+[Unit]
+Description=VEIL serial link (M5StickC USB ⇄ RoverC bridge)
+Documentation=file:///opt/veil-bridge/README.md
+After=network-online.target veil-roverc-bridge.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=veil-serial
+Group=veil-serial
+SupplementaryGroups=dialout
+EnvironmentFile=/etc/veil-serial-link/link.env
+WorkingDirectory=/opt/veil-bridge
+ExecStart=/usr/bin/python3 /opt/veil-bridge/tools/serial_link.py
+Restart=always
+RestartSec=3
+
+# The adapter needs the USB serial device and one loopback TCP socket.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

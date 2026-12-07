@@ -24,6 +24,61 @@ export function sticksToMecanum(
   return { linear: shapeAxis(-left.y), strafe: shapeAxis(left.x), angular: shapeAxis(right.x) };
 }
 
+/** The subset of the WebXR / Gamepad API that the thumbstick reader needs. */
+export interface GamepadLike {
+  axes: ArrayLike<number>;
+  buttons?: ArrayLike<{ pressed?: boolean; value?: number }>;
+  id?: string;
+  mapping?: string;
+}
+
+export interface StickReading {
+  x: number;
+  y: number;
+  /** Which pair of axes supplied the value. Runtimes disagree on this. */
+  source: "stick" | "touchpad" | "none";
+}
+
+const finite = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+
+/**
+ * Read a WebXR/standard-gamepad thumbstick.
+ *
+ * `xr-standard` puts the thumbstick in axes[2..3]; several runtimes (including
+ * some PICO browser builds) also expose it in axes[0..1] or only there. Pick the
+ * pair that is actually being moved instead of assuming one layout.
+ */
+export function readThumbstick(gp: GamepadLike): StickReading {
+  const pairs: Array<{ x: number; y: number; source: StickReading["source"] }> = [];
+  if (gp.axes.length >= 2) pairs.push({ x: 0, y: 1, source: "touchpad" });
+  if (gp.axes.length >= 4) pairs.push({ x: 2, y: 3, source: "stick" });
+
+  let best: StickReading = { x: 0, y: 0, source: "none" };
+  let bestMag = 0;
+  for (const p of pairs) {
+    const x = clamp1(finite(gp.axes[p.x]));
+    const y = clamp1(finite(gp.axes[p.y]));
+    const mag = Math.hypot(x, y);
+    // Strictly greater: a tie keeps the later pair (the xr-standard stick).
+    if (mag > bestMag + 0.01) { best = { x, y, source: p.source }; bestMag = mag; }
+  }
+  // A centred stick is still a present stick: report the layout so the HUD can
+  // say "controller detected" instead of "not detected".
+  if (bestMag === 0 && pairs.length) {
+    const p = pairs[pairs.length - 1];
+    return { x: 0, y: 0, source: p.source };
+  }
+  return best;
+}
+
+/** A grip is pressed on some runtimes even when `.pressed` is false but `.value` > 0. */
+export function buttonPressed(gp: GamepadLike, index: number): boolean {
+  const b = gp.buttons?.[index];
+  return !!b && (b.pressed === true || finite(b.value) > 0.5);
+}
+
+
 /** Convert a three.js viewer orientation to protocol degrees.
  *  Protocol follows the Unity prototype: yaw + = turn right, pitch + = look down. */
 export function quatToHead(q: { x: number; y: number; z: number; w: number }): { yaw: number; pitch: number; roll: number } {

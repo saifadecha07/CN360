@@ -4,6 +4,8 @@
 **Status:** *implemented and verified on one machine and on a Vercel preview; not yet run on a Raspberry Pi, a VPS, or across real networks.*
 It is **not** production-ready until the "Not yet tested" items below pass.
 
+> Historical test report. The camera-only `#/watch` route and its browser test described below were retired when VEIL moved to the robot finder and drive room.
+
 ## Test environment
 
 | Component | What was used |

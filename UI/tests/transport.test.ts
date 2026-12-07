@@ -69,6 +69,51 @@ describe("RobotLink", () => {
     expect(store.state.link.error).toBe("Another operator is already connected");
   });
 
+  it("backs off when the robot accepts then refuses (another operator), instead of retrying every second", () => {
+    link.start();
+    for (const expectDelay of [1000, 2000, 4000, 8000]) {
+      const ws = FakeWebSocket.last();
+      ws.open();
+      ws.drop(1013, "Another operator is already connected");
+      const n = FakeWebSocket.instances.length;
+      vi.advanceTimersByTime(expectDelay - 1);
+      expect(FakeWebSocket.instances).toHaveLength(n);
+      vi.advanceTimersByTime(1);
+      expect(FakeWebSocket.instances).toHaveLength(n + 1);
+    }
+    expect(store.state.link.refusal).toBe("busy");
+  });
+
+  it("resets backoff and refusal once the robot talks to us", () => {
+    link.start();
+    FakeWebSocket.last().open();
+    FakeWebSocket.last().drop(1013, "busy");
+    vi.advanceTimersByTime(1000);
+    const ws = FakeWebSocket.last();
+    ws.open();
+    ws.receive("HELLO,1,hardware,cn360-pi/0.1");
+    expect(store.state.link).toMatchObject({ refusal: null, attempt: 0, state: "connected" });
+  });
+
+  it("does not grab control back after another tab took over (4001)", () => {
+    link.start();
+    FakeWebSocket.last().open();
+    FakeWebSocket.last().drop(4001, "Control taken over by another operator");
+    expect(store.state.link).toMatchObject({ state: "error", refusal: "taken" });
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it("takeOver() reconnects once with ?takeover=1", () => {
+    link.start();
+    FakeWebSocket.last().drop(1013, "busy");
+    link.takeOver();
+    expect(FakeWebSocket.last().url).toBe("ws://robot/ws?takeover=1");
+    FakeWebSocket.last().drop();
+    vi.advanceTimersByTime(1000);
+    expect(FakeWebSocket.last().url).toBe("ws://robot/ws");
+  });
+
   it("stop() halts reconnection and clears source", () => {
     link.start();
     FakeWebSocket.last().drop();

@@ -23,6 +23,15 @@ export interface VideoOptions {
 
 const DEFAULTS = { timeoutMs: 10000, gatherMs: 2000, graceMs: 4000, backoff: { baseMs: 1000, maxMs: 15000 } };
 
+function whepFetch(url: string, options: RequestInit): Promise<Response> {
+  const endpoint = new URL(url, location.href);
+  // Chromium needs an explicit address space for HTTPS → HTTP on the robot LAN.
+  const request = endpoint.protocol === "http:" && endpoint.hostname.endsWith(".local")
+    ? { ...options, targetAddressSpace: "local" }
+    : options;
+  return fetch(url, request);
+}
+
 class StreamOffline extends Error {}
 
 export class VideoStream {
@@ -152,7 +161,7 @@ export class VideoStream {
       await this.waitForIceGathering(pc);
       if (stale()) return false;
 
-      const res = await this.withTimeout(fetch(target.whepUrl, {
+      const res = await this.withTimeout(whepFetch(target.whepUrl, {
         method: "POST",
         headers: { "Content-Type": "application/sdp", ...this.authHeader() },
         body: pc.localDescription!.sdp,
@@ -215,7 +224,7 @@ export class VideoStream {
   /** MediaMTX advertises STUN/TURN servers (with time-limited TURN credentials) on OPTIONS. */
   private async fetchIceServers(target: { whepUrl: string }, signal: AbortSignal): Promise<RTCIceServer[]> {
     try {
-      const res = await fetch(target.whepUrl, { method: "OPTIONS", headers: this.authHeader(), signal });
+      const res = await whepFetch(target.whepUrl, { method: "OPTIONS", headers: this.authHeader(), signal });
       return res.ok ? parseIceServers(res.headers.get("Link")) : [];
     } catch {
       return []; // host candidates may still work; the POST reports real reachability
@@ -316,7 +325,7 @@ export class VideoStream {
     if (this.graceTimer) { clearTimeout(this.graceTimer); this.graceTimer = null; }
     if (this.resource) {
       // Frees the server-side session immediately instead of waiting for its ICE timeout.
-      fetch(this.resource, { method: "DELETE", headers: this.authHeader(), keepalive: true }).catch(() => {});
+      whepFetch(this.resource, { method: "DELETE", headers: this.authHeader(), keepalive: true }).catch(() => {});
     }
     this.resource = null;
     if (this.pc) {
