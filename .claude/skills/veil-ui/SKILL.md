@@ -5,7 +5,7 @@ description: Conventions for the VEIL operator interface in UI/ (Vite + TypeScri
 
 # VEIL UI conventions
 
-VEIL is the CN360 operator interface. Full docs are in `UI/README.md`. The protocol contract is plan.md Phase 1.
+VEIL is the CN360 operator interface. Full docs are in `UI/README.md`. The protocol contract is in `_docs/protocol.md`.
 
 ## Before you finish any change
 Run these from `UI/`:

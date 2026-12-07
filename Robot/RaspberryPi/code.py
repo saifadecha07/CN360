@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CN360 robot server for the Raspberry Pi (_docs/system-design.md §7).
+"""CN360 robot server for the Raspberry Pi.
 
 One origin for everything VEIL needs:
   /            the built UI (UI/dist)
@@ -10,7 +10,7 @@ One origin for everything VEIL needs:
 
 Safety: the drive loop runs in its own thread at 50 Hz and writes all four wheels every
 tick. No DRIVE for 300 ms, or the operator socket closing → wheels 0. The RoverC also
-stops on its own when I2C goes quiet (failsafe layer 2).
+stops on its own when the command stream goes quiet (failsafe layer 2).
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from hardware import ActLed, ConnectionLeds, PanTilt, RoverC, UsbRoverC
 VERSION = "cn360-pi/0.1"
 FAILSAFE_S = 0.300
 DRIVE_HZ = 50
-# speed_mode → max wheel value. Proposal from system-design.md §9 (1 = 50 %, 2 = 100 %), pending team decision.
+# Gear 1 limits wheel output to roughly half of gear 2.
 MAX_SPEED = {1: 64, 2: 127}
 
 log = logging.getLogger("cn360")
@@ -244,7 +244,8 @@ def connected_to_veil() -> bool:
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return result.returncode == 0 and "*:veil" in result.stdout.splitlines()
+    ssid = os.environ.get("CN360_WIFI_SSID", "veil")
+    return result.returncode == 0 and f"*:{ssid}" in result.stdout.splitlines()
 
 
 async def connection_led_task(link: Link) -> None:

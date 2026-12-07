@@ -38,7 +38,7 @@
  *   VEIL_BRIDGE_TOKEN=…          require sign-in before serving the UI or /ws
  *   VEIL_ROVER_TOKEN=…           require the same token from the M5StickC before commands flow
  *   VEIL_BRIDGE_ALLOW_ORIGIN=…   extra browser origins for cross-origin /ws
- *                                (e.g. https://veil-rho-six.vercel.app)
+ *                                (e.g. https://operator.example.com)
  */
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";

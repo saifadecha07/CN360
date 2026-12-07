@@ -1,0 +1,36 @@
+name: Verify CN360
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: UI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: UI/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- --maxWorkers 2 --testTimeout 15000
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s TestTools
+      - run: python -m unittest discover -s Robot/RaspberryPi/tests
+      - run: python -m unittest discover -s Robot/ESP32/tests

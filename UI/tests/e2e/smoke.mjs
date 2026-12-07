@@ -33,13 +33,15 @@ try {
     });
     await page.goto(base);
     await page.getByText("ยังไม่พบหุ่นยนต์", { exact: true }).waitFor();
-    assert.equal(await page.getByText("veil1234", { exact: true }).count(), 1);
+    assert.ok(await page.getByText("เชื่อมต่ออุปกรณ์นี้กับ Wi-Fi เดียวกัน", { exact: true }).isVisible());
 
     allowRobot = true;
     if (viewport.width < 500) await page.getByRole("button", { name: "ค้นหาอีกครั้ง" }).click();
     await page.getByRole("heading", { name: "ห้องขับ 360°" }).waitFor();
     await page.getByText("เชื่อมต่อแล้ว · จำลอง", { exact: true }).waitFor();
     await page.locator(".drive-stage canvas").waitFor();
+    assert.equal(await page.getByRole("button", { name: "DRIVE (1)", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.ok(await page.getByRole("group", { name: "ปรับมุมกล้อง" }).isVisible());
     assert.equal(messages.length, 0, "Discovery must never send drive commands");
 
     const second = await browser.newPage({ viewport });
@@ -51,6 +53,26 @@ try {
     await expectFrame(messages, /^DRIVE,\d+,0\.65(?:0+)?,0(?:\.0+)?,1$/);
     await page.keyboard.up("w");
     await expectFrame(messages, /^DRIVE,\d+,0(?:\.0+)?,0(?:\.0+)?,1$/);
+    if (viewport.width > 500) {
+      const canvas = page.locator(".drive-stage canvas");
+      await page.getByRole("button", { name: "VEIL (2)", exact: true }).click();
+      assert.equal(await page.getByRole("button", { name: "VEIL (2)", exact: true }).getAttribute("aria-pressed"), "true");
+      assert.equal(await page.getByRole("group", { name: "ปรับมุมกล้อง" }).isVisible(), false);
+      assert.ok(await page.getByRole("button", { name: "E-STOP", exact: true }).isVisible());
+      await expectFrame(messages, /^HEAD,\d+,0\.0,20\.0,0\.0$/);
+      const box = await canvas.boundingBox();
+      assert.ok(box);
+      const clip = { x: Math.round(box.x + box.width / 2 - 60), y: Math.round(box.y + box.height / 2 - 30), width: 120, height: 60 };
+      const centered = await page.screenshot({ clip });
+      await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.3, { steps: 8 });
+      await page.mouse.up();
+      await expectFrame(messages, /^DRIVE,\d+,0\.00,-0\.(?!00)\d\d,1$/);
+      const turned = await page.screenshot({ clip });
+      assert.ok(turned.equals(centered), "PC VEIL camera must stay fixed in the viewport after mouse look");
+      await page.getByRole("button", { name: "DRIVE (1)", exact: true }).click();
+    }
     await page.getByRole("button", { name: /หน้าหลัก/ }).click();
     await page.getByRole("button", { name: /CN360/ }).waitFor();
     assert.deepEqual(errors, []);

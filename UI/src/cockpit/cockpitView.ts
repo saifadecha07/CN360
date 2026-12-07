@@ -29,11 +29,14 @@ export class CockpitView {
   private session: XRSession | null = null;
   private look = { yaw: 0, pitch: -6 };
   private tourDesktopTarget: { yaw: number; pitch: number } | null = null;
-  private xrRecenterYaw = 0;
+  private hadViewerPose = false;
+  private trackingInterrupted = false;
   private heldAction: CockpitActionId | null = null;
   private cleanup: Array<() => void> = [];
   private tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
   private tmpHudPos = new THREE.Vector3();
+  private viewerPosition = new THREE.Vector3();
+  private viewerRotation = new THREE.Quaternion();
 
   private fpsFrames = 0;
   private fpsWindowStart = performance.now();
@@ -82,8 +85,9 @@ export class CockpitView {
         if (drive) this.controller.setDriveInput(drive.linear, drive.angular, true);
         else this.controller.releaseDrive();
       },
-      onToggleMode: () => this.controller.toggleMode(),
-      onEmergencyStop: () => this.controller.emergencyStop(),
+      onXRCamera: (tiltDelta) => this.controller.nudgeCamera(tiltDelta),
+      onToggleMode: () => { this.spatial.requireGripRelease(); this.controller.toggleMode(); },
+      onEmergencyStop: () => this.executeAction("estop"),
       onToggleLight: () => this.controller.toggleLight(),
       onRecenter: () => this.recenter(),
     });
@@ -117,8 +121,7 @@ export class CockpitView {
   private applyRecenter(): void {
     if (this.presenting) {
       const raw = this.rawViewerHead();
-      this.xrRecenterYaw = raw.yaw;
-      this.room.group.rotation.y = -this.xrRecenterYaw * DEG;
+      this.room.group.rotation.y = -raw.yaw * DEG;
     } else {
       this.look.yaw = 0;
       this.look.pitch = -6;
@@ -139,7 +142,8 @@ export class CockpitView {
     this.session = session;
     session.addEventListener("end", () => {
       this.session = null;
-      this.xrRecenterYaw = 0;
+      this.hadViewerPose = false;
+      this.trackingInterrupted = false;
       this.room.group.rotation.y = 0;
       this.spatial.clearXRHolds();
       this.heldAction = null;
@@ -151,6 +155,7 @@ export class CockpitView {
       const xrMgr = r.xr as THREE.WebXRManager & { setFoveation?: (v: number) => void };
       xrMgr.setFoveation?.(1);
     } catch { /* foveation optional */ }
+    this.controller.setMode("DRIVE");
     this.controller.onXRChange(true);
     // Show PICO 4 controller guide in VR comfort zone on session entry (dismissible anytime)
     this.tour.setControlsGuide(true);
@@ -163,22 +168,23 @@ export class CockpitView {
 
   private executeAction(id: CockpitActionId): void {
     switch (id) {
-      case "mode-drive": this.controller.setMode("DRIVE"); break;
-      case "mode-veil": this.controller.setMode("VEIL"); break;
+      case "mode-drive": this.spatial.requireGripRelease(); this.controller.setMode("DRIVE"); break;
+      case "mode-veil": this.spatial.requireGripRelease(); this.controller.setMode("VEIL"); break;
       case "recenter": this.recenter(); break;
       case "toggle-vr":
         if (this.presenting) this.exitXR();
         else void this.enterXR().catch((err) => this.cb.onNotice?.(err instanceof Error ? err.message : String(err)));
         break;
-      case "estop": this.controller.emergencyStop(); break;
+      case "estop": this.spatial.requireGripRelease(); this.controller.emergencyStop(); break;
       case "estop-reset": this.controller.resetEmergencyStop(); break;
+      case "move-stop": this.spatial.requireGripRelease(); this.controller.normalStop(); break;
       case "speed-toggle": this.controller.toggleSpeedMode(); break;
       case "cam-reset": this.controller.resetCamera(); break;
       case "cam-light": this.controller.toggleLight(); break;
       case "cam-zoom-in": this.controller.adjustDisplayZoom(0.25); break;
       case "cam-zoom-out": this.controller.adjustDisplayZoom(-0.25); break;
-      case "cam-tilt-up": this.controller.nudgeCamera(0, -6); break;
-      case "cam-tilt-down": this.controller.nudgeCamera(0, 6); break;
+      case "cam-tilt-up": this.controller.nudgeCamera(-6); break;
+      case "cam-tilt-down": this.controller.nudgeCamera(6); break;
       case "toggle-tour": this.tour.toggleTour(); break;
       case "toggle-controls": this.tour.toggleControlsGuide(); break;
       case "controls-close": this.tour.setControlsGuide(false); break;
@@ -300,7 +306,7 @@ export class CockpitView {
     });
   }
 
-  private frame(_frame?: XRFrame): void {
+  private frame(frame?: XRFrame): void {
     const dt = Math.min(this.clock.getDelta(), 0.1);
 
     // Track real FPS
@@ -319,20 +325,44 @@ export class CockpitView {
         this.look.pitch = THREE.MathUtils.damp(this.look.pitch, this.tourDesktopTarget.pitch, 5.5, dt);
       }
       this.camera.rotation.set(this.look.pitch * DEG, this.look.yaw * DEG, 0, "YXZ");
-    } else if (this.session) {
-      this.spatial.updateXR(this.session);
-      const xrCam = this.handle.renderer.xr.getCamera();
-      this.tmpEuler.setFromQuaternion(xrCam.quaternion, "YXZ");
-      const yaw = this.tmpEuler.y;
-      this.tmpHudPos.set(Math.sin(yaw) * -1.18, xrCam.position.y - 0.56, Math.cos(yaw) * -1.18).add(xrCam.position);
-      this.room.vrHudMesh.position.lerp(this.tmpHudPos, 0.12);
-      this.room.vrHudMesh.lookAt(xrCam.position);
     }
 
-    const raw = this.rawViewerHead();
-    this.controller.onHeadPose(raw, dt);
+    const referenceSpace = this.handle.renderer.xr.getReferenceSpace();
+    const pose = this.presenting && frame && referenceSpace ? frame.getViewerPose(referenceSpace) : null;
+    if (pose) {
+      const { position, orientation } = pose.transform;
+      this.viewerPosition.set(position.x, position.y, position.z);
+      this.viewerRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+      const head = quatToHead(this.viewerRotation);
+      if (this.trackingInterrupted) {
+        this.controller.onTrackingRecovered(head);
+        this.trackingInterrupted = false;
+      }
+      this.controller.onHeadPose(head, dt);
+      if (this.session) this.spatial.updateXR(this.session);
+      this.tmpEuler.setFromQuaternion(this.viewerRotation, "YXZ");
+      const yaw = this.tmpEuler.y;
+      this.tmpHudPos.set(Math.sin(yaw) * -1.18, -0.56, Math.cos(yaw) * -1.18).add(this.viewerPosition);
+      this.room.vrHudMesh.position.lerp(this.tmpHudPos, 0.12);
+      this.room.vrHudMesh.lookAt(this.viewerPosition);
+    } else if (this.hadViewerPose) {
+      this.spatial.clearXRHolds();
+      this.spatial.requireGripRelease();
+      this.heldAction = null;
+      this.trackingInterrupted = true;
+      this.controller.onTrackingGap();
+    } else if (!this.presenting) {
+      this.camera.getWorldPosition(this.viewerPosition);
+      this.camera.getWorldQuaternion(this.viewerRotation);
+      this.controller.onHeadPose(this.rawViewerHead(), dt);
+    }
 
+    this.hadViewerPose = Boolean(pose);
     const snap = this.controller.snapshot();
+    this.room.setViewerDisplay(
+      this.viewerPosition, this.viewerRotation,
+      snap.mode === "VEIL" && (!this.presenting || Boolean(pose)),
+    );
     const wire = wireLog.recent(7).map((w) => `${w.dir.toUpperCase()} ${w.text}`);
     this.room.update(
       dt,

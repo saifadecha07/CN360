@@ -1,5 +1,5 @@
 /**
- * CN360 Command Protocol v1 (plan.md, Phase 1).
+ * CN360 Command Protocol v1.
  * One ASCII message per WebSocket frame; the Pi parses it and drives the
  * hardware directly. Values are clamped here AND on the robot side.
  *

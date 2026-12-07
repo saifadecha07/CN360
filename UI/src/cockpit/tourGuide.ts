@@ -71,7 +71,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "right-camera",
     title: "5. CAMERA & LIGHTING CONTROL",
-    subtitle: "จอขวาและปีกขวา · ควบคุมมุมกล้อง ซูม และไฟส่องสว่าง",
+    subtitle: "จอขวาแสดงสถานะ · ควบคุมกล้องและไฟที่ปีกขวาของโต๊ะ",
     body: [
       "ชี้เลเซอร์ VR (Trigger) หรือคลิกเมาส์เพื่อปรับ TILT ↑/↓, RESET, ZOOM และ LIGHT",
       "ปุ่มปีกขวาของโต๊ะจำลองการกดแบบ Physical ให้เอื้อมกดจากท่านั่งได้สะดวก",

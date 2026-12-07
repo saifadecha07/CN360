@@ -37,6 +37,7 @@ export interface SpatialInputCallbacks {
   onHoldStart(id: CockpitActionId): void;
   onHoldEnd(id: CockpitActionId): void;
   onXRDrive(drive: { linear: number; angular: number } | null): void;
+  onXRCamera?(tiltDeltaDeg: number): void;
   onToggleMode(): void;
   onEmergencyStop(): void;
   onToggleLight(): void;
@@ -52,7 +53,7 @@ interface ControllerVisuals {
 }
 
 interface ControllerRig {
-  index: number;
+  source: XRInputSource | null;
   raySpace: THREE.XRTargetRaySpace;
   gripSpace: THREE.XRGripSpace;
   laser: THREE.Line;
@@ -61,6 +62,7 @@ interface ControllerRig {
   hoveredId: CockpitActionId | null;
   heldId: CockpitActionId | null;
   triggerDown: boolean;
+  triggerReleaseRequired: boolean;
 }
 
 function buildLocalControllerModel(): ControllerVisuals {
@@ -155,6 +157,8 @@ export class SpatialInteraction {
   private controllers: ControllerRig[] = [];
   private prevButtons = new Map<string, boolean>();
   private prevGripAny = false;
+  private gripReleaseRequired = true;
+  private lastCamStepAt = 0;
   private desktopHovered: CockpitActionId | null = null;
   private desktopHeld: CockpitActionId | null = null;
   private lastDiag: XRControllerDiag = {
@@ -212,7 +216,7 @@ export class SpatialInteraction {
       this.scene.add(raySpace, gripSpace);
 
       const rig: ControllerRig = {
-        index,
+        source: null,
         raySpace,
         gripSpace,
         laser,
@@ -221,12 +225,20 @@ export class SpatialInteraction {
         hoveredId: null,
         heldId: null,
         triggerDown: false,
+        triggerReleaseRequired: true,
       };
-      raySpace.addEventListener("connected", () => {
+      raySpace.addEventListener("connected", ({ data }) => {
+        rig.source = data;
         rig.laser.visible = true;
         rig.visuals.group.visible = true;
       });
       raySpace.addEventListener("disconnected", () => {
+        if (rig.source) {
+          for (const button of [0, 4, 5]) this.prevButtons.delete(`${rig.source.handedness}:${button}`);
+        }
+        rig.source = null;
+        rig.triggerReleaseRequired = true;
+        this.requireGripRelease();
         rig.laser.visible = false;
         rig.reticle.visible = false;
         rig.visuals.group.visible = false;
@@ -315,13 +327,13 @@ export class SpatialInteraction {
     const sources = [...session.inputSources];
     const hands: string[] = [];
     let gripAny = false;
-    let driveCandidate: { linear: number; angular: number } | null = null;
+    let primaryDrive: { linear: number; angular: number } | null = null;
+    let rightTurn = 0;
     let stickX = 0, stickY = 0, stickSource = "none";
     const leftSnap = emptyHand();
     const rightSnap = emptyHand();
 
-    // Match inputSources to controller rigs by index (up to 2)
-    sources.forEach((src, i) => {
+    sources.forEach((src) => {
       if (src.handedness !== "none") hands.push(src.handedness);
       const gp = src.gamepad;
       if (!gp) return;
@@ -336,10 +348,11 @@ export class SpatialInteraction {
 
       // Trigger (buttons[0]) interacts with hovered 3D panel/button
       const trig = edge(0);
-      const rig = this.controllers[i] ?? this.controllers[0];
+      const rig = this.controllers.find((candidate) => candidate.source === src);
       if (rig) {
         rig.triggerDown = trig.now;
-        if (trig.pressed && rig.hoveredId) {
+        if (!trig.now) rig.triggerReleaseRequired = false;
+        if (trig.pressed && !rig.triggerReleaseRequired && rig.hoveredId) {
           const target = this.targets.find((t) => t.id === rig.hoveredId);
           pulseHaptic(gp, 0.45, 30);
           if (target?.holdable) {
@@ -391,18 +404,17 @@ export class SpatialInteraction {
         stickX = stick.x;
         stickY = stick.y;
         stickSource = stick.source;
-        if (grip) {
-          driveCandidate = stickToDrive(stick.x, stick.y);
+        if (grip) primaryDrive = stickToDrive(stick.x, stick.y);
+      }
+      if (src.handedness === "right" && sources.length > 1 && grip) {
+        rightTurn = stickToDrive(stick.x, 0).angular;
+      }
+      if (src.handedness === "right" && !grip && Math.abs(stick.y) > 0.25) {
+        const now = performance.now();
+        if (now - this.lastCamStepAt >= 90) {
+          this.lastCamStepAt = now;
+          this.cb.onXRCamera?.(stick.y * 6);
         }
-      } else if (src.handedness === "right" && grip && Math.abs(stick.x) > 0.15) {
-        // Right stick X can also steer if right grip is held
-        const rightTurn = stickToDrive(stick.x, 0);
-        driveCandidate = {
-          linear: driveCandidate?.linear ?? 0,
-          angular: Math.abs(rightTurn.angular) > Math.abs(driveCandidate?.angular ?? 0)
-            ? rightTurn.angular
-            : (driveCandidate?.angular ?? 0),
-        };
       }
 
       // Face buttons (xr-standard: 4 = A/X, 5 = B/Y)
@@ -430,16 +442,25 @@ export class SpatialInteraction {
       left: leftSnap,
       right: rightSnap,
     };
-    this.cb.onXRDrive(gripAny ? driveCandidate : null);
+    if (!gripAny) this.gripReleaseRequired = false;
+    const drive = primaryDrive ?? { linear: 0, angular: 0 };
+    if (Math.abs(rightTurn) > Math.abs(drive.angular)) drive.angular = rightTurn;
+    this.cb.onXRDrive(gripAny && !this.gripReleaseRequired ? drive : null);
     this.refreshTargetVisuals();
   }
 
+  requireGripRelease(): void {
+    this.gripReleaseRequired = true;
+  }
+
   clearXRHolds(): void {
+    this.requireGripRelease();
     this.prevGripAny = false;
     this.prevButtons.clear();
     for (const rig of this.controllers) {
       rig.hoveredId = null;
       rig.triggerDown = false;
+      rig.triggerReleaseRequired = true;
       rig.reticle.visible = false;
       if (rig.heldId) {
         this.cb.onHoldEnd(rig.heldId);

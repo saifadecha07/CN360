@@ -83,11 +83,7 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
   if (piLauncher) {
     const piHost = import.meta.env.VITE_VEIL_PI_HOST || "veil.local";
     const piUrl = new URL(`https://${piHost}:8443/`);
-    const needsLocalCertificate = piHost === "veil.local";
     const connect = h("button", { class: "primary", onclick: () => void checkPi() }, "เชื่อมต่อ");
-    const certificate = () => h("a", {
-      class: "local-link", href: `${import.meta.env.BASE_URL}veil.local.cer`, download: "veil.local.cer",
-    }, "ดาวน์โหลดใบรับรอง Pi");
 
     async function checkPi(): Promise<void> {
       status.textContent = "กำลังตรวจว่า Pi พร้อมเปิดเว็บ…";
@@ -113,11 +109,9 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
         status.textContent = "ยังตรวจเว็บของ Pi ไม่สำเร็จ";
         content.replaceChildren(
           h("ol", { class: "steps" },
-            step("1", "ให้เครื่องนี้และ Pi อยู่บน Wi-Fi ", h("code", {}, "veil")),
-            step("2", needsLocalCertificate
-              ? "ติดตั้งใบรับรอง Pi ให้เครื่องนี้เชื่อถือ แล้วกดเชื่อมต่ออีกครั้ง"
-              : "เปิดเว็บบน Pi โดยตรงเพื่อตรวจว่าเครื่องนี้เข้าถึงได้ แล้วกดเชื่อมต่ออีกครั้ง")),
-          ...(needsLocalCertificate ? [certificate()] : []), connect,
+            step("1", "ให้เครื่องนี้และ Pi อยู่บน Wi-Fi เดียวกัน"),
+            step("2", "เปิดเว็บบน Pi โดยตรงเพื่อตรวจเครือข่ายและใบรับรอง แล้วกดเชื่อมต่ออีกครั้ง")),
+          connect,
           h("a", { class: "local-link", href: piUrl.href },
             "เปิดเว็บบน Pi เพื่อตรวจว่าเบราว์เซอร์เข้าถึงได้"),
         );
@@ -128,13 +122,13 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
     }
 
     status.textContent = "เชื่อมต่อกับ Raspberry Pi";
-    content.replaceChildren(connect, ...(needsLocalCertificate ? [certificate()] : []));
+    content.replaceChildren(connect);
     return;
   }
 
   const instructions = () => h("ol", { class: "steps" },
-    step("1", "ตั้งชื่อ Wi-Fi หรือฮอตสปอตเป็น ", h("code", {}, "veil"), " และตั้งรหัส ", h("code", {}, "veil1234")),
-    step("2", "เชื่อมต่ออุปกรณ์นี้กับ Wi-Fi ", h("code", {}, "veil"), " แล้วเปิดหุ่นยนต์"),
+    step("1", "เปิด Pi และเชื่อมต่อกับ Wi-Fi"),
+    step("2", "เชื่อมต่ออุปกรณ์นี้กับ Wi-Fi เดียวกัน"),
     step("3", "รีโหลดหน้าเว็บหรือกดค้นหาอีกครั้ง"));
   const showEmpty = () => {
     const access = permission?.state;

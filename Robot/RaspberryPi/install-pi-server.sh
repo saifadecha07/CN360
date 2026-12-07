@@ -16,16 +16,22 @@ if [[ "${1:-}" == "--plug-and-play" ]]; then
 fi
 dist="${1:-$root/UI/dist}"
 if [[ "$plug_and_play" == 1 ]]; then
-  command -v nmcli >/dev/null || { echo "Plug and Play requires Raspberry Pi OS with NetworkManager"; exit 1; }
-  if systemctl is-active --quiet veil-serial-link.service || systemctl is-enabled --quiet veil-serial-link.service; then
-    echo "The ASCII serial adapter already owns USB. Disable veil-serial-link.service before migrating to RoverC USB JSON."
-    exit 1
-  fi
+  command -v hostnamectl >/dev/null || { echo "Plug and Play requires a systemd-based Pi OS"; exit 1; }
+fi
+if systemctl is-active --quiet veil-serial-link.service || systemctl is-enabled --quiet veil-serial-link.service; then
+  echo "Disable veil-serial-link.service before migrating to RoverC USB JSON."
+  exit 1
 fi
 MTX_VERSION=v1.21.3
 MTX_TAR="mediamtx_${MTX_VERSION}_linux_arm64.tar.gz"
 
 [ -f "$dist/index.html" ] || { echo "no UI build at $dist (run npm run build in UI/ and copy dist/)"; exit 1; }
+
+if [[ -f /etc/cn360/cert.pem && ! -f /etc/cn360/key.pem ]] ||
+   [[ ! -f /etc/cn360/cert.pem && -f /etc/cn360/key.pem ]]; then
+  echo "Install both /etc/cn360/cert.pem and /etc/cn360/key.pem, or move the incomplete pair aside." >&2
+  exit 1
+fi
 
 packages=(python3-aiohttp python3-smbus2 python3-serial python3-gpiozero python3-lgpio openssl curl)
 if [[ "$plug_and_play" == 1 ]]; then
@@ -53,26 +59,17 @@ install -m 644 "$here/code.py" "$here/protocol.py" "$here/hardware.py" "$here/he
 rm -rf /opt/cn360/dist && cp -r "$dist" /opt/cn360/dist
 
 if [[ "$plug_and_play" == 1 ]]; then
-  # Stage the Wi-Fi profile for auto-connect without changing the active SSH network.
-  profile=veil-robot
-  if ! nmcli connection show "$profile" >/dev/null 2>&1; then
-    nmcli connection add type wifi ifname '*' con-name "$profile" ssid veil \
-      wifi-sec.key-mgmt wpa-psk wifi-sec.psk veil1234 \
-      connection.autoconnect yes connection.autoconnect-priority 50
-  fi
   hostnamectl set-hostname veil
   systemctl enable avahi-daemon.service
   systemctl restart avahi-daemon.service
-  install -d /etc/systemd/system/cn360-pi.service.d
-  install -m 644 "$here/systemd/cn360-plug-and-play.conf" \
-    /etc/systemd/system/cn360-pi.service.d/plug-and-play.conf
 fi
 
 # Self-signed certificate for HTTPS (PICO needs HTTPS for WebXR). Never commit it.
 if [ ! -f /etc/cn360/cert.pem ]; then
   host="$(hostname)"
-  openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=$host.local" \
-    -addext "subjectAltName=DNS:$host.local,DNS:$host,IP:192.168.4.1" \
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$host.local" \
+    -addext "subjectAltName=DNS:$host.local,DNS:$host" \
+    -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" \
     -keyout /etc/cn360/key.pem -out /etc/cn360/cert.pem 2>/dev/null
   chmod 600 /etc/cn360/key.pem
 fi
@@ -87,5 +84,5 @@ systemctl --no-pager --lines=6 status cn360-mediamtx.service cn360-pi.service ||
 echo
 echo "UI: http://$(hostname).local:8080   https://$(hostname).local:8443"
 if [[ "$plug_and_play" == 1 ]]; then
-  echo "Plug the RoverC into USB. At next boot the Pi will join Wi-Fi veil when available."
+  echo "Plug the RoverC into USB and join the same Wi-Fi as the Pi."
 fi

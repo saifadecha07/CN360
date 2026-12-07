@@ -1,17 +1,16 @@
-# RoverC / M5StickC firmware and Wi-Fi bridge
+# Optional MicroPython rover and Node bridge
 
-Drive an M5Stack **RoverC** (or RoverC-Pro) from VEIL with the PICO 4
-thumbstick. A Raspberry Pi runs the bridge and serves the UI. The current setup
-plugs the M5StickC into the Pi with **USB**; Wi-Fi TCP is still supported when
-the stick should be untethered. The browser can be on the LAN or reach the Pi
-through a Cloudflare Tunnel for HTTPS/WebXR.
+For a new CN360 build, use the [USB JSON firmware](roverc_usb/README.md)
+with the [Pi server](../RaspberryPi/README.md). This page documents the older,
+separate MicroPython firmware and Node bridge, which support USB ASCII or
+Wi-Fi TCP. Use only one firmware and one controller stack per rover.
 
 ```text
 PICO 4 / PC browser
    │  WebSocket /ws      +  HTTPS page (needed for WebXR)
    ▼
 Raspberry Pi: UI/tools/veil-bridge.mjs
-   │  USB serial (current)  or  TCP :8766 (Wi-Fi)
+   │  USB ASCII serial  or  TCP :8766 (Wi-Fi)
    ▼
 M5StickC Plus/Plus2 + RoverC      (Robot/ESP32/code.py)
    │  I2C 0x38

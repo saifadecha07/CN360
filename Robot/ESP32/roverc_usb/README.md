@@ -4,8 +4,8 @@ Derived from the existing RoverC web firmware in the sibling robot-control proje
 Build for M5StickC Plus with the installed ESP32 3.3.12 core, M5Unified,
 ArduinoJson 7 and WebSockets libraries.
 
-Copy config.example.h to config.h for a new setup. The installed board's local
-config.h was preserved and is excluded from Git.
+Copy `config.example.h` to `config.h` for a new setup. Keep any local Wi-Fi
+settings in `config.h`, which is excluded from Git.
 
     arduino-cli compile --fqbn esp32:esp32:m5stack_stickc_plus Robot/ESP32/roverc_usb
 
@@ -24,10 +24,9 @@ button stop, motor-test exclusion, input validation and command watchdog.
 Wi-Fi clients retain their existing move protocol. The wheels command is
 restricted to the USB client.
 
-On Pi, install code.py and hardware.py to /opt/cn360/server and set
-CN360_ROVER_LINK=usb in the cn360-pi service environment. python3-serial is required.
-Tilt remains on Pi GPIO13. HEAD yaw is translated into armed DRIVE rotation by
-the UI command loop.
+Follow the [Pi installation guide](../../RaspberryPi/README.md) to install the
+USB JSON adapter. Tilt is on Pi GPIO 13. In VEIL, the UI turns the base through
+`DRIVE` commands and estimates the resulting yaw.
 
 Host regression checks:
 

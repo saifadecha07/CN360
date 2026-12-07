@@ -2,7 +2,7 @@
 # Pi Camera v2 (imx219) -> hardware H.264 -> WebRTC (WHEP).
 #
 # The WHEP endpoint listens on localhost only; code.py proxies it as /cam/whep on the
-# same origin as the UI (WORKING_PROCESS.md §2.3). WebRTC media goes straight to the
+# same origin as the UI. WebRTC media goes straight to the
 # browser over UDP 8189.
 logLevel: info
 

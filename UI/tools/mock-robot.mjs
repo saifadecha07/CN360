@@ -7,7 +7,7 @@
  *
  *   node tools/mock-robot.mjs [--port 8765] [--quiet]
  *
- * Mirrors the rules in plan.md Phase 1: one operator at a time, 300 ms DRIVE
+ * Emulates control rules: one operator at a time, 300 ms DRIVE
  * failsafe, STATUS every second with ack_seq. Video is NOT simulated.
  */
 import { createServer } from "node:http";

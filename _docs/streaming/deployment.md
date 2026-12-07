@@ -78,7 +78,7 @@ Fill in `.env`:
 - `PUBLIC_IP`
 - `PRIVATE_IP`: only on AWS/GCP/Azure-style 1:1 NAT, where the public IP is not on an interface (`ip -4 addr` doesn't show it)
 - `VEIL_ORIGIN=https://veil.example.com`
-- `VEIL_ORIGINS`: every origin that serves VEIL, comma-separated, e.g. also `https://veil-rho-six.vercel.app`
+- `VEIL_ORIGINS`: every origin that serves VEIL, comma-separated, e.g. also `https://operator.example.com`
 - `TURN_SECRET`
 
 ```bash

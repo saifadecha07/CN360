@@ -1,5 +1,5 @@
 /**
- * Endpoint configuration. Defaults follow WORKING_PROCESS.md §2.3: the web app,
+ * Endpoint configuration. By default, the web app,
  * WebSocket (/ws) and MediaMTX WHEP (/cam/whep) share the page's origin.
  * Override for development with ?robot=host:port or ?whep=<url>; overrides
  * persist in localStorage. No credentials are ever stored here.

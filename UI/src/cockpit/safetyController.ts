@@ -14,6 +14,7 @@ import type { CommandLoop } from "../services/commandLoop";
 import { encodeHead, LIMITS, clamp, type SpeedMode } from "../services/protocol";
 import type { RobotLink } from "../services/transport";
 import {
+  DEFAULT_HEAD_MAPPER_CONFIG,
   HeadTrackingMapper,
   panTiltCapabilityLabel,
   resolvePanTiltCapability,
@@ -37,7 +38,6 @@ export interface CockpitSnapshot {
   driveArmed: boolean;
   speedMode: SpeedMode;
   lightOn: boolean;
-  lightLevel: number;
   displayZoom: number;
   headPose: HeadPose;
   manualCamera: { yaw: number; pitch: number };
@@ -52,13 +52,17 @@ export interface CockpitSnapshot {
 }
 
 export class CockpitController {
-  readonly headMapper = new HeadTrackingMapper();
+  readonly headMapper = new HeadTrackingMapper({
+    ...DEFAULT_HEAD_MAPPER_CONFIG,
+    neutralPitchDeg: 20,
+    continuousYaw: true,
+  });
 
   private _mode: OperationMode = "DRIVE";
   private _estopLatched = false;
   private _xrPresenting = false;
   private _displayZoom = 1.0;
-  private _manualCamera = { yaw: 0, pitch: 0 };
+  private manualPitch = 0;
   private _fps = 0;
   private _caps: Capabilities | null = null;
   private listeners = new Set<() => void>();
@@ -92,7 +96,7 @@ export class CockpitController {
   get estopLatched(): boolean { return this._estopLatched; }
   get xrPresenting(): boolean { return this._xrPresenting; }
   get displayZoom(): number { return this._displayZoom; }
-  get manualCamera(): { yaw: number; pitch: number } { return { ...this._manualCamera }; }
+  get manualCamera(): { yaw: number; pitch: number } { return { yaw: 0, pitch: this.manualPitch }; }
 
   get connected(): boolean {
     const l = this.store.state.link;
@@ -128,12 +132,12 @@ export class CockpitController {
         this.notify();
         return;
       }
-      this.headMapper.recenter(this.headMapper.raw, false);
+      this.headMapper.recenter(this.headMapper.raw, true);
       this._mode = "VEIL";
       this.store.patch("control", {
         headLink: true,
         driveArmed: false,
-        head: { yaw: 0, pitch: 0, roll: 0 },
+        head: this.headMapper.current,
         drive: { linear: 0, angular: 0, strafe: 0 },
       });
     } else {
@@ -149,6 +153,14 @@ export class CockpitController {
 
   toggleMode(): void {
     this.setMode(this._mode === "DRIVE" ? "VEIL" : "DRIVE");
+  }
+
+  /** Normal stop without latching E-STOP (cancels active motion & VEIL link). */
+  normalStop(): void {
+    this._mode = "DRIVE";
+    this.headMapper.resetOutput();
+    this.commands.disarm(true);
+    this.notify();
   }
 
   /** Immediate safety stop: zeroes motors, drops VEIL head link, latches E-STOP. */
@@ -180,7 +192,7 @@ export class CockpitController {
    * Respects connection state, hidden tab, and E-STOP latch.
    */
   setDriveInput(linear: number, angular: number, armed: boolean): void {
-    if (!this.connected || this._estopLatched || document.hidden) {
+    if (!this.connected || this._estopLatched || document.hidden || this.store.state.health.hardware?.drive === false) {
       this.releaseDrive();
       return;
     }
@@ -191,8 +203,13 @@ export class CockpitController {
       this.releaseDrive();
       return;
     }
+    const c = this.store.state.control;
+    if (!c.driveArmed && c.headLink) {
+      this.headMapper.recenter(this.headMapper.raw, true, c.head.pitch);
+    }
     this.store.patch("control", {
       driveArmed: true,
+      head: c.headLink ? this.headMapper.current : c.head,
       drive: { linear: lin, angular: ang, strafe: 0 },
     });
     this.notify();
@@ -209,6 +226,7 @@ export class CockpitController {
   }
 
   toggleLight(): void {
+    if (this.store.state.health.hardware?.light === false) return;
     const c = this.store.state.control;
     this.store.patch("control", { lightOn: !c.lightOn });
     this.notify();
@@ -224,17 +242,16 @@ export class CockpitController {
     this.notify();
   }
 
-  /**
-   * Manual camera tilt/pan in DRIVE mode (never active in VEIL mode where head pose rules).
-   * Sends a single HEAD command over WebSocket when connected.
-   */
-  nudgeCamera(deltaYaw: number, deltaPitch: number): void {
-    if (this._mode !== "DRIVE" || this._estopLatched) return;
-    const yaw = clamp(this._manualCamera.yaw + deltaYaw, LIMITS.yaw.min, LIMITS.yaw.max);
-    const pitch = clamp(this._manualCamera.pitch + deltaPitch, -30, LIMITS.pitch.max);
-    this._manualCamera = { yaw, pitch };
-    this.store.patch("control", { head: { yaw, pitch, roll: 0 } });
-    if (this.connected) {
+  /** Drive-mode tilt uses the Pi servo's physical limits. */
+  nudgeCamera(deltaPitch: number): void {
+    if (this._mode !== "DRIVE" || this._estopLatched || this.store.state.health.hardware?.pantilt === false) return;
+    this.setCameraPitch(clamp(this.manualPitch + deltaPitch, -30, LIMITS.pitch.max));
+  }
+
+  private setCameraPitch(pitch: number): void {
+    this.manualPitch = pitch;
+    this.store.patch("control", { head: { yaw: 0, pitch, roll: 0 } });
+    if (this.connected && this.store.state.health.hardware?.pantilt !== false) {
       this.link.send(encodeHead(this.link.seq.next(), { yaw: 0, pitch, roll: 0 }));
       this.store.patch("telemetry", { sentSeq: this.link.seq.current });
     }
@@ -243,25 +260,20 @@ export class CockpitController {
 
   resetCamera(): void {
     if (this._estopLatched) return;
-    this._manualCamera = { yaw: 0, pitch: 0 };
     if (this._mode === "VEIL") {
       this.recenterView();
       return;
     }
-    this.store.patch("control", { head: { yaw: 0, pitch: 0, roll: 0 } });
-    if (this.connected) {
-      this.link.send(encodeHead(this.link.seq.next(), { yaw: 0, pitch: 0, roll: 0 }));
-      this.store.patch("telemetry", { sentSeq: this.link.seq.current });
-    }
-    this.notify();
+    this.setCameraPitch(0);
   }
 
   /** Recenter the VR cockpit view and head tracking reference pose. */
   recenterView(): void {
-    this.headMapper.recenter(this.headMapper.raw, false);
+    this.headMapper.recenter(this.headMapper.raw, true);
     this.recenterHook?.();
     if (this._mode === "VEIL") {
-      this.store.patch("control", { head: { yaw: 0, pitch: 0, roll: 0 } });
+      this.commands.disarm();
+      this.store.patch("control", { head: this.headMapper.current, headLink: true });
     }
     this.notify();
   }
@@ -278,6 +290,10 @@ export class CockpitController {
       if (this.store.state.control.headLink) {
         this.setMode("DRIVE");
       }
+      return;
+    }
+    if (this.store.state.control.driveArmed) {
+      this.headMapper.recenter(raw, true, this.store.state.control.head.pitch);
       return;
     }
     const mapped = this.headMapper.update(raw, dtSec);
@@ -306,6 +322,15 @@ export class CockpitController {
     this.notify();
   }
 
+  /** Pause output during a missing XR pose; a recovered pose gets a fresh heading reference. */
+  onTrackingGap(): void {
+    this.commands.disarm();
+  }
+
+  onTrackingRecovered(raw: HeadPose): void {
+    this.headMapper.recenter(raw, true);
+  }
+
   snapshot(now = Date.now()): CockpitSnapshot {
     const s = this.store.state;
     const cap = resolvePanTiltCapability(s);
@@ -327,10 +352,9 @@ export class CockpitController {
       driveArmed: s.control.driveArmed,
       speedMode: s.control.speedMode,
       lightOn: s.control.lightOn,
-      lightLevel: s.control.lightLevel,
       displayZoom: this._displayZoom,
-      headPose: this._mode === "VEIL" ? this.headMapper.current : { ...this._manualCamera, roll: 0 },
-      manualCamera: { ...this._manualCamera },
+      headPose: this._mode === "VEIL" ? this.headMapper.current : { ...this.manualCamera, roll: 0 },
+      manualCamera: this.manualCamera,
       panTiltCapability: cap,
       panTiltLabel: panTiltCapabilityLabel(cap),
       batteryV: s.telemetry.batteryV,

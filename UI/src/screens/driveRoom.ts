@@ -28,22 +28,36 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
     robot.remoteVideo && await detectRemote() ? new RemoteSource() : new DirectSource(robot.whepUrl));
 
   const stage = h("div", { class: "drive-stage", "aria-label": "ห้องควบคุมหุ่นยนต์สามมิติ VEIL" });
+  const room = h("section", { class: "drive-room", "data-mode": "drive" });
   const connection = h("span", { class: "connection", role: "status" });
+  const takeoverBtn = h("button", { type: "button", class: "mode-btn", hidden: true }, "ยึดสิทธิ์ควบคุม");
+  const reconnectBtn = h("button", { type: "button", class: "mode-btn", hidden: true }, "เชื่อมต่อใหม่");
   const runtimeBadge = h("span", { class: "runtime-badge" }, "DESKTOP SIMULATION");
   const camera = h("button", { class: "camera-status", type: "button", disabled: true });
   const vrBtn = h("button", { class: "vr-enter-btn", type: "button", disabled: true }, "เข้าสู่ VR (PICO 4)");
   const vrHint = h("span", { class: "vr-hint" }, "กำลังตรวจสอบ WebXR…");
   const modeDriveBtn = h("button", { type: "button", class: "mode-btn" }, "DRIVE (1)");
   const modeVeilBtn = h("button", { type: "button", class: "mode-btn" }, "VEIL (2)");
+  const modeHint = h("p", { class: "mode-hint" });
   const speedBtn = h("button", { type: "button", class: "mode-btn" }, "GEAR 1");
+  const lightBtn = h("button", { type: "button", class: "mode-btn" }, "ไฟ OFF (L)");
+  const camTiltUpBtn = h("button", { type: "button", class: "mode-btn" }, "TILT ↑");
+  const camTiltDownBtn = h("button", { type: "button", class: "mode-btn" }, "TILT ↓");
+  const camResetBtn = h("button", { type: "button", class: "mode-btn" }, "ตั้งกล้องตรง (C)");
+  const manualTilt = h("div", { class: "manual-tilt", role: "group", "aria-label": "ปรับมุมกล้อง" },
+    camTiltUpBtn, camTiltDownBtn, camResetBtn);
+  const camZoomOutBtn = h("button", { type: "button", class: "mode-btn" }, "ZOOM −");
+  const camZoomInBtn = h("button", { type: "button", class: "mode-btn" }, "ZOOM +");
   const tourBtn = h("button", { type: "button", class: "mode-btn" }, "พาทัวร์ (T)");
   const controlsGuideBtn = h("button", { type: "button", class: "mode-btn" }, "ผังปุ่ม VR (H)");
+  const normalStopBtn = h("button", { type: "button", class: "mode-btn" }, "STOP (X)");
   const estopBtn = h("button", { type: "button", class: "stop" }, "E-STOP");
   const resetEstopBtn = h("button", { type: "button", class: "reset-estop", hidden: true }, "ปลดล็อก E-STOP");
   const debugToggleBtn = h("button", { type: "button", class: "debug-btn" }, "Debug");
   const debugDrawer = h("aside", { class: "debug-drawer", hidden: true, "aria-label": "Desktop Simulator Diagnostics" });
   const controls = h("div", { class: "drive-controls", "aria-label": "บังคับหุ่นยนต์" });
   const lookHint = h("p", { class: "look-hint" }, "ลาก: หันมอง 360° · คลิกปุ่มในห้อง 3D · WASD: ขับเคลื่อน");
+  const veilNotice = h("p", { class: "look-hint", role: "status", hidden: true });
 
   let view: CockpitView | null = null;
   let active = false;
@@ -100,11 +114,20 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
     controls.append(button);
   }
 
+  takeoverBtn.addEventListener("click", () => link.takeOver());
+  reconnectBtn.addEventListener("click", () => link.retry());
   modeDriveBtn.addEventListener("click", () => controller.setMode("DRIVE"));
   modeVeilBtn.addEventListener("click", () => controller.setMode("VEIL"));
   speedBtn.addEventListener("click", () => controller.toggleSpeedMode());
+  lightBtn.addEventListener("click", () => controller.toggleLight());
+  camTiltUpBtn.addEventListener("click", () => controller.nudgeCamera(-6));
+  camTiltDownBtn.addEventListener("click", () => controller.nudgeCamera(6));
+  camResetBtn.addEventListener("click", () => controller.resetCamera());
+  camZoomOutBtn.addEventListener("click", () => controller.adjustDisplayZoom(-0.25));
+  camZoomInBtn.addEventListener("click", () => controller.adjustDisplayZoom(0.25));
   tourBtn.addEventListener("click", () => tour.toggleTour());
   controlsGuideBtn.addEventListener("click", () => tour.toggleControlsGuide());
+  normalStopBtn.addEventListener("click", () => { stopMotion(); controller.normalStop(); });
   estopBtn.addEventListener("click", () => { stopMotion(); controller.emergencyStop(); });
   resetEstopBtn.addEventListener("click", () => controller.resetEmergencyStop());
   vrBtn.addEventListener("click", () => {
@@ -140,15 +163,23 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
     else if (event.code === "KeyR") view?.recenter();
     else if (event.code === "KeyL") controller.toggleLight();
     else if (event.code === "KeyG") controller.toggleSpeedMode();
+    else if (event.code === "KeyC") controller.resetCamera();
+    else if (event.code === "KeyX") { stopMotion(); controller.normalStop(); }
+    else if (event.code === "Equal" || event.code === "NumpadAdd") controller.adjustDisplayZoom(0.25);
+    else if (event.code === "Minus" || event.code === "NumpadSubtract") controller.adjustDisplayZoom(-0.25);
     else if (event.code === "KeyT") tour.toggleTour();
     else if (event.code === "KeyH") tour.toggleControlsGuide();
-    else if (tour.tourActive && event.code === "ArrowRight") tour.nextStep();
-    else if (tour.tourActive && event.code === "ArrowLeft") tour.prevStep();
+    else if (event.code === "ArrowUp") { event.preventDefault(); controller.nudgeCamera(-6); }
+    else if (event.code === "ArrowDown") { event.preventDefault(); controller.nudgeCamera(6); }
   };
   const onUp = (event: KeyboardEvent) => { if (event.code === heldKey) stopMotion(); };
   const onVisibility = () => {
     if (document.hidden) {
       stopMotion();
+      if (controller.mode === "VEIL") {
+        veilNotice.textContent = "พัก VEIL เพราะหน้าเว็บถูกซ่อน กด VEIL เพื่อเริ่มใหม่";
+        veilNotice.hidden = false;
+      }
       controller.onSafeStateTrigger();
     }
   };
@@ -158,7 +189,11 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
     live: "กล้องสด", offline: "ยังไม่มีภาพจากกล้อง", unauthorized: "กล้องต้องได้รับสิทธิ์",
     unavailable: "เบราว์เซอร์นี้เปิดกล้องไม่ได้", error: "เชื่อมต่อกล้องไม่ได้",
   } as const;
-  camera.addEventListener("click", () => void video.resumePlayback());
+  camera.addEventListener("click", () => {
+    const v = state.state.video;
+    if (v.blocked) void video.resumePlayback();
+    else if ((v.state === "error" || v.state === "offline") && robot.source !== "mock") video.retry();
+  });
 
   function renderDebug(): void {
     if (!debugOpen || stopped) return;
@@ -186,24 +221,46 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
     if (stopped || !active) return;
     const snap = controller.snapshot();
     const connected = snap.connected;
-    if (!connected) {
-      stopMotion();
-      controller.onSafeStateTrigger();
-    }
+    const veil = snap.mode === "VEIL";
+    room.dataset.mode = veil ? "veil" : "drive";
+    if (veil) veilNotice.hidden = true;
 
+    const refusal = state.state.link.refusal;
     connection.textContent = connected
       ? (robot.source === "mock" ? "เชื่อมต่อแล้ว · จำลอง" : "เชื่อมต่อแล้ว")
-      : state.state.link.refusal === "busy" ? "หุ่นยนต์กำลังถูกใช้งาน" : "กำลังเชื่อมต่อใหม่…";
+      : refusal === "busy" ? "หุ่นยนต์กำลังถูกใช้งาน" : "กำลังเชื่อมต่อใหม่…";
     connection.classList.toggle("online", connected);
+    takeoverBtn.hidden = connected || (refusal !== "busy" && refusal !== "taken");
+    reconnectBtn.hidden = connected || refusal === "busy" || refusal === "taken";
 
-    runtimeBadge.textContent = snap.runtimeLabel;
+    runtimeBadge.textContent = snap.xrPresenting ? snap.runtimeLabel
+      : snap.robotSource === "hardware" ? "PC · หุ่นจริง" : "PC · จำลอง";
+    runtimeBadge.hidden = !snap.xrPresenting && snap.robotSource === "unverified";
     runtimeBadge.classList.toggle("is-vr", snap.xrPresenting);
 
-    modeDriveBtn.classList.toggle("is-active", snap.mode === "DRIVE");
-    modeVeilBtn.classList.toggle("is-active", snap.mode === "VEIL");
+    modeDriveBtn.classList.toggle("is-active", !veil);
+    modeVeilBtn.classList.toggle("is-active", veil);
+    modeDriveBtn.setAttribute("aria-pressed", String(!veil));
+    modeVeilBtn.setAttribute("aria-pressed", String(veil));
     modeVeilBtn.disabled = !connected || snap.estopLatched;
+    modeHint.textContent = veil
+      ? (snap.driveArmed ? "ขับด้วยมือ · พักการตามหัว" : "ภาพกล้องติดมุมมอง · หุ่นตามการหัน")
+      : "ขับด้วยมือ · ปรับมุมกล้องแยก";
 
     speedBtn.textContent = `GEAR ${snap.speedMode} (${snap.speedMode === 2 ? "100%" : "50%"})`;
+    lightBtn.textContent = `ไฟ ${snap.lightOn ? "ON" : "OFF"} (L)`;
+    lightBtn.classList.toggle("is-active", snap.lightOn);
+    const hardware = state.state.health.hardware;
+    manualTilt.hidden = veil;
+    const canTilt = connected && !veil && !snap.estopLatched && hardware?.pantilt !== false;
+    camTiltUpBtn.disabled = camTiltDownBtn.disabled = !canTilt;
+    camResetBtn.disabled = !canTilt;
+    lightBtn.disabled = !connected || hardware?.light === false;
+    controls.querySelectorAll<HTMLButtonElement>("button").forEach(button => {
+      button.disabled = !connected || snap.estopLatched || hardware?.drive === false;
+    });
+    camZoomInBtn.textContent = `ZOOM + (${snap.displayZoom.toFixed(1)}x)`;
+    normalStopBtn.disabled = !connected || snap.estopLatched;
     tourBtn.classList.toggle("is-active", tour.tourActive);
     tourBtn.textContent = tour.tourActive ? `ทัวร์ (${tour.stepIndex + 1}/${tour.totalSteps})` : "พาทัวร์ (T)";
     controlsGuideBtn.classList.toggle("is-active", tour.showControlsGuide);
@@ -216,13 +273,12 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
       ? "VR Session Active"
       : (snap.xrSupported ? "พร้อมเข้าสู่ PICO 4 VR" : (snap.xrUnavailableReason ?? "Desktop Simulator"));
 
-    controls.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
-      b.disabled = !connected || snap.estopLatched;
-    });
-
     const v = state.state.video;
-    camera.textContent = v.blocked ? "แตะเพื่อเปิดภาพกล้อง" : cameraCopy[v.state];
-    camera.disabled = !v.blocked;
+    const canRetryVideo = (v.state === "error" || v.state === "offline") && robot.source !== "mock";
+    camera.textContent = v.blocked
+      ? "แตะเพื่อเปิดภาพกล้อง"
+      : (canRetryVideo ? `${cameraCopy[v.state]} · ลองใหม่` : cameraCopy[v.state]);
+    camera.disabled = !v.blocked && !canRetryVideo;
     const stream = v.state === "live" || v.state === "reconnecting" ? video.element.srcObject : null;
     if (stream !== attached) {
       attached = stream;
@@ -234,27 +290,32 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
 
   function mount(): void {
     active = true;
-    root.replaceChildren(
-      h("section", { class: "drive-room" },
+    room.replaceChildren(
         stage,
         h("header", { class: "drive-header" },
           h("div", { class: "header-left" },
             h("button", { onclick: events.back }, "← หน้าหลัก"),
             h("div", { class: "header-title" }, h("h1", {}, "ห้องขับ 360°"), h("span", { class: "robot-name" }, robot.name)),
             runtimeBadge),
-          h("div", { class: "header-right" }, connection, debugToggleBtn)),
+          h("div", { class: "mode-picker" },
+            h("div", { class: "mode-switch", role: "group", "aria-label": "โหมดควบคุม" }, modeDriveBtn, modeVeilBtn),
+            modeHint),
+          h("div", { class: "header-right" }, takeoverBtn, reconnectBtn, connection, vrBtn, debugToggleBtn)),
         debugDrawer,
         h("div", { class: "drive-footer" },
           h("div", { class: "view-controls" },
-            h("div", { class: "vr-bar" }, vrBtn, vrHint),
-            h("div", { class: "sim-bar" }, modeDriveBtn, modeVeilBtn, speedBtn,
+            h("div", { class: "sim-bar" }, camera, lightBtn, camZoomOutBtn, camZoomInBtn,
               h("button", { type: "button", onclick: () => view?.recenter() }, "จัดมุมมองใหม่ (R)"),
-              tourBtn, controlsGuideBtn),
-            h("div", { class: "status-bar" }, camera, lookHint)),
+            ),
+            manualTilt,
+            h("div", { class: "status-bar" }, tourBtn, controlsGuideBtn, vrHint),
+            lookHint, veilNotice),
           h("div", { class: "motion" },
+            h("div", { class: "motion-head" }, h("span", {}, "ขับด้วยมือ"), speedBtn),
             controls,
-            h("div", { class: "estop-wrap" }, estopBtn, resetEstopBtn),
-            h("small", {}, "WASD: ขับ · M: โหมด · T: พาทัวร์ · H: ผังปุ่ม VR · Space: E-STOP")))));
+            h("div", { class: "estop-wrap" }, normalStopBtn, estopBtn, resetEstopBtn),
+            h("small", {}, "WASD ขับ · X หยุด · Space หยุดฉุกเฉิน"))));
+    root.replaceChildren(room);
 
     try {
       view = new CockpitView(stage, controller, tour, robot.name, {
@@ -282,11 +343,19 @@ export function openDriveRoom(root: HTMLElement, robot: FoundRobot, events: Room
 
   const timeout = window.setTimeout(() => { dispose(); events.failed(); }, 8000);
   const unsubscribeStore = state.subscribe((current, previous) => {
+    if (active && previous.link.state === "connected" && current.link.state !== "connected") {
+      if (controller.mode === "VEIL") {
+        veilNotice.textContent = "พัก VEIL เพราะการเชื่อมต่อกับ Pi หลุด เมื่อเชื่อมใหม่แล้วให้กด VEIL อีกครั้ง";
+        veilNotice.hidden = false;
+      }
+      stopMotion();
+      controller.onSafeStateTrigger();
+    }
     if (!active && current.link !== previous.link && controller.connected) {
       clearTimeout(timeout);
       mount();
     }
-    if (current.link !== previous.link || current.video !== previous.video || current.control !== previous.control || current.health !== previous.health) {
+    if (current.link !== previous.link || current.video !== previous.video || current.health !== previous.health) {
       render();
     }
   });

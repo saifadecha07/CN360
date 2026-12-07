@@ -34,6 +34,7 @@ export type CockpitActionId =
   | "move-back"
   | "move-left"
   | "move-right"
+  | "move-stop"
   | "cam-reset"
   | "cam-light"
   | "cam-zoom-in"
@@ -217,6 +218,11 @@ export class CockpitRoom {
   private vrHudSurf = makeCanvasSurface(1024, 176);
 
   private gyroGroup = new THREE.Group();
+  private wallCamera = new THREE.Group();
+  private mainDisplayPivot = new THREE.Group();
+  private fixedCameraMat: THREE.MeshBasicMaterial;
+  private fixedCamera: THREE.Mesh;
+  private inverseRoomRotation = new THREE.Quaternion();
   private tmpVec = new THREE.Vector3();
   private controlsGroup = new THREE.Group();
   private controlsCloseHit!: THREE.Mesh;
@@ -253,6 +259,20 @@ export class CockpitRoom {
       map: this.mainFallback.tex,
       toneMapped: false,
     });
+    this.fixedCameraMat = new THREE.MeshBasicMaterial({
+      map: this.mainFallback.tex,
+      toneMapped: false,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.fixedCamera = new THREE.Mesh(new THREE.PlaneGeometry(2.04, 1.1475), this.fixedCameraMat);
+    this.fixedCamera.name = "veil-fixed-camera";
+    this.fixedCamera.position.z = -1.55;
+    this.fixedCamera.renderOrder = 10;
+    this.mainDisplayPivot.visible = false;
+    this.mainDisplayPivot.add(this.fixedCamera);
+    this.group.add(this.mainDisplayPivot);
     this.estopMat = new THREE.MeshStandardMaterial({
       color: VEIL_HEX.bloodRed,
       emissive: 0x3b0b08,
@@ -470,6 +490,7 @@ export class CockpitRoom {
     const redBarMat = new THREE.MeshBasicMaterial({ color: 0xa03227 });
 
     // 1. Main Panoramic Robot Display (curved 3.55m radius, 64° arc)
+    // Docked on the front wall in DRIVE and attached to the viewer in VR VEIL.
     const mainR = 3.55;
     const mainH = 1.92;
     const mainArc = 1.12;
@@ -480,24 +501,25 @@ export class CockpitRoom {
       this.mainScreenMat,
     );
     mainScreen.position.y = mainY;
-    this.group.add(mainScreen);
+    this.wallCamera.add(mainScreen);
+    this.group.add(this.wallCamera);
 
-    // Backing shell & gold top/bottom curved trim
+    // Architectural wall bay & trim remain fixed on the front wall
     const backShell = new THREE.Mesh(
       createInwardArcGeometry(mainR + 0.05, mainH + 0.12, mainArc + 0.04, 36),
       frameMat,
     );
     backShell.position.y = mainY;
-    this.group.add(backShell);
+    this.wallCamera.add(backShell);
 
     for (const dy of [mainH / 2 + 0.05, -mainH / 2 - 0.05]) {
       const trim = new THREE.Mesh(createInwardArcGeometry(mainR - 0.01, 0.035, mainArc + 0.04, 36), goldMat);
       trim.position.y = mainY + dy;
-      this.group.add(trim);
+      this.wallCamera.add(trim);
     }
     const topGlow = new THREE.Mesh(createInwardArcGeometry(mainR - 0.02, 0.02, mainArc, 36), redBarMat);
     topGlow.position.y = mainY + mainH / 2 + 0.085;
-    this.group.add(topGlow);
+    this.wallCamera.add(topGlow);
 
     // 2. Overhead Architectural Header (curved fascia above panoramic screen)
     const headerGeo = createInwardArcGeometry(3.38, 0.50, 0.98, 28);
@@ -553,33 +575,7 @@ export class CockpitRoom {
     rightRim.rotation.y = -rightAngle;
     this.group.add(rightRim);
 
-    // 6 Interactive hit targets aligned to the Right Camera Control Display button grid
-    const rightHitPivot = new THREE.Group();
-    rightHitPivot.rotation.y = -rightAngle;
-    this.group.add(rightHitPivot);
 
-    const camButtons: Array<{ id: CockpitActionId; col: number; row: number }> = [
-      { id: "cam-reset", col: 0, row: 0 },
-      { id: "cam-light", col: 1, row: 0 },
-      { id: "cam-zoom-in", col: 2, row: 0 },
-      { id: "cam-zoom-out", col: 0, row: 1 },
-      { id: "cam-tilt-up", col: 1, row: 1 },
-      { id: "cam-tilt-down", col: 2, row: 1 },
-    ];
-    const dispW = 3.25 * wingArc;
-    const dispH = 1.18;
-    for (const b of camButtons) {
-      // Canvas coords: cols 3, x0=48, bw=248, gx=24 in 896w; rows 2, y0=402, bh=96, gy=18 in 640h
-      const uCenter = (48 + b.col * 272 + 124) / 896 - 0.5;
-      const vCenter = 0.5 - (402 + b.row * 114 + 48) / 640;
-      const hit = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.45, 0.18),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-      );
-      hit.position.set(uCenter * dispW, wingY + vCenter * dispH, -3.21);
-      rightHitPivot.add(hit);
-      this.registerTarget({ id: b.id, mesh: hit });
-    }
   }
 
   private buildSideWallDisplays(): void {
@@ -736,12 +732,13 @@ export class CockpitRoom {
     armStrip.position.set(0, 0.036, -0.18);
     leftWing.add(armStrip);
 
-    // Physical Movement D-Pad (Hold to move!)
-    addDeckButton(leftWing, "move-fwd", -0.14, -0.06, 0.10, 0.09, "↑", "FWD", true);
-    addDeckButton(leftWing, "move-left", -0.24, 0.04, 0.09, 0.09, "←", "LEFT", true);
-    addDeckButton(leftWing, "move-back", -0.14, 0.04, 0.10, 0.09, "↓", "BACK", true);
-    addDeckButton(leftWing, "move-right", -0.04, 0.04, 0.09, 0.09, "→", "RIGHT", true);
-    this.speedMat = addDeckButton(leftWing, "speed-toggle", -0.14, 0.15, 0.26, 0.075, "GEAR 1", "50% SPEED");
+    // Physical Movement D-Pad (Hold to move!) + Normal STOP + Gear
+    addDeckButton(leftWing, "move-fwd", -0.14, -0.06, 0.10, 0.085, "↑", "FWD", true);
+    addDeckButton(leftWing, "move-left", -0.24, 0.04, 0.09, 0.085, "←", "LEFT", true);
+    addDeckButton(leftWing, "move-back", -0.14, 0.04, 0.10, 0.085, "↓", "BACK", true);
+    addDeckButton(leftWing, "move-right", -0.04, 0.04, 0.09, 0.085, "→", "RIGHT", true);
+    addDeckButton(leftWing, "move-stop", -0.21, 0.15, 0.14, 0.075, "STOP", "หยุดปกติ", false, "#2B1914");
+    this.speedMat = addDeckButton(leftWing, "speed-toggle", -0.06, 0.15, 0.14, 0.075, "GEAR", "50/100%");
 
     // Dedicated Red Emergency Stop Control (3D Mushroom Button + Gold Guard)
     const estopWell = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.096, 0.022, 24), goldMat);
@@ -774,17 +771,29 @@ export class CockpitRoom {
     rightWing.rotation.x = -0.34;
     deskGroup.add(rightWing);
 
-    const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.06, 0.44), deckMat);
-    const rightTrim = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.46), goldMat);
+    // Right wing: camera tilt, zoom and lighting controls.
+    const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.46), deckMat);
+    const rightTrim = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.04, 0.48), goldMat);
     rightTrim.position.y = -0.015;
     rightWing.add(rightSlab, rightTrim);
 
-    addDeckButton(rightWing, "cam-tilt-up", -0.12, -0.06, 0.18, 0.09, "TILT ↑", "เงยกล้อง");
-    addDeckButton(rightWing, "cam-tilt-down", -0.12, 0.05, 0.18, 0.09, "TILT ↓", "ก้มกล้อง");
-    addDeckButton(rightWing, "cam-reset", -0.12, 0.16, 0.18, 0.08, "CENTER", "ศูนย์กลาง");
-    addDeckButton(rightWing, "cam-zoom-in", 0.12, -0.06, 0.18, 0.09, "ZOOM +", "ขยายภาพ");
-    addDeckButton(rightWing, "cam-zoom-out", 0.12, 0.05, 0.18, 0.09, "ZOOM −", "มุมกว้าง");
-    addDeckButton(rightWing, "cam-light", 0.12, 0.16, 0.18, 0.08, "LIGHT", "ไฟหุ่นยนต์");
+    addDeckButton(rightWing, "cam-tilt-up", -0.10, -0.07, 0.15, 0.08, "TILT ↑", "เงย");
+    addDeckButton(rightWing, "cam-reset", -0.10, 0.03, 0.15, 0.08, "CTR", "ศูนย์");
+    addDeckButton(rightWing, "cam-tilt-down", -0.10, 0.13, 0.15, 0.08, "TILT ↓", "ก้ม");
+
+    addDeckButton(rightWing, "cam-zoom-in", 0.16, -0.07, 0.16, 0.08, "ZOOM +", "ขยายภาพ");
+    addDeckButton(rightWing, "cam-zoom-out", 0.16, 0.03, 0.16, 0.08, "ZOOM −", "มุมกว้าง");
+    addDeckButton(rightWing, "cam-light", 0.16, 0.13, 0.16, 0.08, "LIGHT", "เปิด/ปิด");
+  }
+
+  setViewerDisplay(position: THREE.Vector3, rotation: THREE.Quaternion, followsHead: boolean): void {
+    this.mainDisplayPivot.visible = followsHead;
+    this.wallCamera.visible = !followsHead;
+    if (!followsHead) return;
+    this.mainDisplayPivot.position.copy(position);
+    this.group.worldToLocal(this.mainDisplayPivot.position);
+    this.group.getWorldQuaternion(this.inverseRoomRotation).invert();
+    this.mainDisplayPivot.quaternion.multiplyQuaternions(this.inverseRoomRotation, rotation);
   }
 
   private buildSeatedReference(): void {
@@ -920,6 +929,8 @@ export class CockpitRoom {
       this.mainFallback.tex.offset.set(0, 0);
     }
     this.mainScreenMat.needsUpdate = true;
+    this.fixedCameraMat.map = this.mainScreenMat.map;
+    this.fixedCameraMat.needsUpdate = true;
   }
 
   private applyZoom(zoom: number): void {
@@ -1031,10 +1042,10 @@ export class CockpitRoom {
       this.leftSurf.tex.needsUpdate = true;
     }
 
-    const rk = `${snap.mode}|${snap.headPose.yaw.toFixed(1)}|${snap.headPose.pitch.toFixed(1)}|${snap.displayZoom}|${snap.lightOn}|${snap.panTiltLabel}|${hoveredId ?? ""}`;
+    const rk = `${snap.mode}|${snap.driveArmed}|${snap.headPose.yaw.toFixed(1)}|${snap.headPose.pitch.toFixed(1)}|${snap.displayZoom}|${snap.lightOn}|${snap.panTiltLabel}`;
     if (rk !== this.lastRightKey) {
       this.lastRightKey = rk;
-      drawRightCameraDisplay(this.rightSurf.ctx, snap, hoveredId);
+      drawRightCameraDisplay(this.rightSurf.ctx, snap);
       this.rightSurf.tex.needsUpdate = true;
     }
 
@@ -1048,7 +1059,7 @@ export class CockpitRoom {
     }
 
     if (opts.showControls) {
-      const ck = `${snap.mode}|${snap.speedMode}|${snap.estopLatched}|${snap.xrPresenting}|${opts.xrDiag.gripHeld}|${opts.xrDiag.left.trigger}|${opts.xrDiag.left.btnPrimary}|${opts.xrDiag.left.btnSecondary}|${opts.xrDiag.right.trigger}|${opts.xrDiag.right.btnPrimary}|${opts.xrDiag.right.btnSecondary}|${opts.xrDiag.left.stickX.toFixed(1)},${opts.xrDiag.left.stickY.toFixed(1)}|${hoveredId ?? ""}`;
+      const ck = `${snap.mode}|${snap.speedMode}|${snap.estopLatched}|${snap.xrPresenting}|${opts.xrDiag.gripHeld}|${opts.xrDiag.left.trigger}|${opts.xrDiag.left.btnPrimary}|${opts.xrDiag.left.btnSecondary}|${opts.xrDiag.right.trigger}|${opts.xrDiag.right.btnPrimary}|${opts.xrDiag.right.btnSecondary}|${opts.xrDiag.left.grip}|${opts.xrDiag.right.grip}|${opts.xrDiag.left.stickX.toFixed(1)},${opts.xrDiag.left.stickY.toFixed(1)}|${opts.xrDiag.right.stickX.toFixed(1)},${opts.xrDiag.right.stickY.toFixed(1)}|${hoveredId ?? ""}`;
       if (ck !== this.lastControlsKey) {
         this.lastControlsKey = ck;
         drawVRControlsGuide(this.controlsSurf.ctx, snap, opts.xrDiag, hoveredId);
@@ -1066,7 +1077,7 @@ export class CockpitRoom {
     }
 
     if (snap.xrPresenting) {
-      const vk = `${snap.mode}|${snap.estopLatched}|${opts.xrDiag.gripHeld}|${snap.speedMode}|${snap.batteryV ?? ""}|${snap.fps}|${snap.connected}`;
+      const vk = `${snap.mode}|${snap.driveArmed}|${snap.estopLatched}|${opts.xrDiag.gripHeld}|${snap.speedMode}|${snap.batteryV ?? ""}|${snap.fps}|${snap.connected}`;
       if (vk !== this.lastVrHudKey) {
         this.lastVrHudKey = vk;
         drawInVRHud(this.vrHudSurf.ctx, snap, opts.xrDiag);

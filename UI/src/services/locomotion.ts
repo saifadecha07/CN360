@@ -1,4 +1,4 @@
-/** Stick shaping (plan.md Phase 2: deadzone ~0.15, expo curve). */
+/** Stick shaping with a 0.15 deadzone and an exponential curve. */
 export const DEADZONE = 0.15;
 export const EXPO = 1.6;
 

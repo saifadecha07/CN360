@@ -4,14 +4,14 @@ Start by finding **which leg** is broken:
 
 ```text
 Pi ──RTSPS──▶ MediaMTX ──WebRTC──▶ browser
- journalctl -u veil-publisher   docker compose logs mediamtx   VEIL #/watch → Diagnostics
+ journalctl -u veil-publisher   docker compose logs mediamtx   VEIL drive room → Debug
 ```
 
 MediaMTX logs one line per event:
 - `is publishing to path 'cam'`: the Pi side works.
 - `is reading from path 'cam'`: the viewer side works.
 
-## Viewer (VEIL `#/watch`)
+## Viewer (VEIL drive room)
 
 | What you see | Likely cause | Fix |
 |---|---|---|

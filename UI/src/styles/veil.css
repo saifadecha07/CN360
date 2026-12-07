@@ -62,8 +62,10 @@ code { color: #ffdb9e; background: #39271f; padding: .1em .37em; border-radius: 
 .drive-stage, .drive-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .drive-stage video { width: 100%; height: 100%; object-fit: contain; }
 .drive-header, .drive-footer { position: absolute; inset-inline: 0; padding: clamp(.6rem, 2.2vw, 1.35rem); display: flex; align-items: start; justify-content: space-between; gap: .6rem; pointer-events: none; }
-.drive-header { top: 0; align-items: center; background: linear-gradient(#100a09e6, transparent); }
+.drive-header { top: 0; display: grid; grid-template: "context mode status" auto / minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; background: linear-gradient(#100a09ed, transparent); }
 .header-left, .header-right { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.header-left { grid-area: context; }
+.header-right { grid-area: status; justify-content: end; }
 .header-title { display: flex; align-items: baseline; gap: .5rem; }
 .drive-header h1 { font-size: clamp(1rem, 2.2vw, 1.25rem); line-height: 1.1; color: #f3e6d0; }
 .robot-name { display: inline-block; color: #d5a85e; font: 500 .72rem "Inter Variable", sans-serif; letter-spacing: .12em; }
@@ -71,15 +73,27 @@ code { color: #ffdb9e; background: #39271f; padding: .1em .37em; border-radius: 
 .connection.online::before { content: ""; display: inline-block; width: .45rem; aspect-ratio: 1; margin-right: .45rem; border-radius: 100%; background: #7ed39b; }
 .runtime-badge { pointer-events: auto; font: 600 .72rem "Inter Variable", sans-serif; letter-spacing: .09em; padding: .38rem .65rem; border: 1px dashed #d5a85e; color: #f3e6d0; background: #301612cc; }
 .runtime-badge.is-vr { border-style: solid; border-color: #7ed39b; color: #7ed39b; background: #102418d9; }
-.drive-footer { bottom: 0; align-items: end; background: linear-gradient(transparent, #100a09ed); flex-wrap: wrap; }
+.drive-footer { bottom: 0; align-items: end; background: linear-gradient(transparent, #100a09d9); }
 .drive-room button { pointer-events: auto; color: #f3e6d0; border: 1px solid #967042; background: #1c100ef2; padding: .42rem .72rem; font-size: .84rem; transition: background .12s, color .12s; }
 .drive-room button:not(:disabled):hover, .drive-room button.held, .drive-room button.is-active { background: #d5a85e; color: #100a09; border-color: #f0cb88; }
 .vr-enter-btn { border-color: #d5a85e !important; font-weight: 600; }
 .drive-room .stop { background: #812e27; border-color: #e06d61; font-weight: 700; min-width: 6rem; }
+.drive-room .stop:not(:disabled):hover { background: #ae3a31; color: #fff5eb; border-color: #ffa096; }
 .drive-room .stop.is-latched { background: #b64036; box-shadow: 0 0 16px #812e27cc; }
 .drive-room .reset-estop { background: #301612; border-color: #d5a85e; color: #f3e6d0; }
-.motion, .view-controls { display: grid; gap: .42rem; justify-items: stretch; }
-.vr-bar, .sim-bar, .status-bar, .estop-wrap { display: flex; align-items: center; gap: .42rem; flex-wrap: wrap; }
+.motion, .view-controls { display: grid; min-width: 0; gap: .45rem; padding: .63rem; border: 1px solid #785534; background: #140c0beb; border-radius: .6rem; }
+.view-controls { max-width: 36rem; }
+.drive-room[data-mode="veil"] .drive-footer { background: linear-gradient(transparent, #100a09b3); }
+.drive-room[data-mode="veil"] .view-controls { max-width: 29rem; }
+.sim-bar, .status-bar, .manual-tilt, .estop-wrap, .motion-head { display: flex; align-items: center; gap: .42rem; flex-wrap: wrap; }
+.manual-tilt { padding-block: .4rem; border-block: 1px solid #624330; }
+.motion-head { justify-content: space-between; color: #d5baa0; font-size: .8rem; }
+.mode-picker { grid-area: mode; display: grid; justify-items: center; gap: .35rem; }
+.mode-switch { display: flex; gap: .25rem; padding: .25rem; border: 1px solid #967042; border-radius: .65rem; background: #140b0bf5; }
+.drive-room .mode-switch button { min-width: 6.2rem; border-radius: .4rem; border-color: transparent; font-weight: 700; letter-spacing: .04em; }
+.drive-room[data-mode="drive"] .mode-switch button.is-active { color: #f3e6d0; background: #4a2b21; border-color: #b28a60; }
+.drive-room[data-mode="veil"] .mode-switch button.is-active { box-shadow: 0 0 15px #d5a85e60; }
+.mode-hint { font-size: .75rem; color: #f3e6d0; background: #170e0ed9; padding: .16rem .45rem; border-radius: .25rem; white-space: nowrap; }
 .vr-hint { color: #d5baa0; font-size: .78rem; }
 .motion { text-align: center; }
 .motion small, .look-hint { color: #d5baa0; font-size: clamp(.68rem, 1.8vw, .8rem); }
@@ -90,6 +104,9 @@ code { color: #ffdb9e; background: #39271f; padding: .1em .37em; border-radius: 
 .drive-controls button:disabled, .drive-room button:disabled { opacity: .48; }
 .debug-drawer { position: absolute; top: 4.5rem; right: clamp(.6rem, 2.2vw, 1.35rem); z-index: 5; background: #100a09eb; border: 1px solid #d5a85e; color: #f3e6d0; padding: .85rem 1rem; font: 500 .74rem/1.5 ui-monospace, "SF Mono", monospace; white-space: pre; max-width: min(92vw, 34rem); overflow-x: auto; pointer-events: auto; box-shadow: 0 12px 36px #00000099; }
 .fallback-note { position: absolute; top: 25%; inset-inline: 1rem; text-align: center; }
+@media (max-width: 1050px) {
+  .drive-header { grid-template: "context status" auto "mode mode" auto / minmax(0, 1fr) minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
   .masthead { padding: 1.35rem 0; }
   .home-grid { min-height: auto; grid-template-columns: 1fr; gap: 1.7rem; padding: 2.7rem 0; }
@@ -97,6 +114,17 @@ code { color: #ffdb9e; background: #39271f; padding: .1em .37em; border-radius: 
   .intro br { display: none; }
   .intro p { margin-top: .8rem; }
   .ornament { margin-top: 1.2rem; }
-  .drive-header { flex-wrap: wrap; }
+  .drive-header { grid-template: "context" auto "status" auto "mode" auto / minmax(0, 1fr); }
+  .header-right { justify-content: start; }
+  .drive-footer { gap: .35rem; }
+  .motion, .view-controls { padding: .35rem; }
+  .motion { width: min(40vw, 10rem); flex: 0 0 auto; }
+  .motion-head { justify-content: center; }
+  .motion-head span, .motion small { display: none; }
+  .view-controls { flex: 1 1 0; }
+  .drive-controls button { min-width: 0; min-height: 2.15rem; padding-inline: 0; }
+  .estop-wrap { display: grid; gap: .25rem; }
+  .drive-room .stop { min-width: 0; }
   .vr-hint, .look-hint { display: none; }
+  .look-hint[role="status"] { display: block; }
 }

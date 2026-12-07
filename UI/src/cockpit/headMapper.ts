@@ -26,6 +26,8 @@ export interface HeadMapperConfig {
   smoothingHz: number;
   yawLimits: { min: number; max: number };
   pitchLimits: { min: number; max: number };
+  neutralPitchDeg?: number;
+  continuousYaw?: boolean;
 }
 
 export const DEFAULT_HEAD_MAPPER_CONFIG: HeadMapperConfig = {
@@ -46,21 +48,30 @@ function applyDeadzone(angle: number, dz: number): number {
 export class HeadTrackingMapper {
   private referenceYaw = 0;
   private referencePitch = 0;
+  private neutralPitch = 0;
+  private unwrappedYaw = 0;
   private smoothed: HeadPose = { yaw: 0, pitch: 0, roll: 0 };
   private rawLatest: HeadPose = { yaw: 0, pitch: 0, roll: 0 };
 
-  constructor(private readonly cfg: HeadMapperConfig = DEFAULT_HEAD_MAPPER_CONFIG) {}
+  constructor(private readonly cfg: HeadMapperConfig = DEFAULT_HEAD_MAPPER_CONFIG) {
+    this.resetOutput();
+  }
 
   /** Set the current raw headset pose as the neutral "forward" reference. */
-  recenter(raw: HeadPose = this.rawLatest, includePitch = false): void {
+  recenter(raw: HeadPose = this.rawLatest, includePitch = false, pitch = this.cfg.neutralPitchDeg ?? 0): void {
     this.referenceYaw = normalizeAngle(raw.yaw);
-    this.referencePitch = includePitch ? clamp(raw.pitch, -30, 30) : 0;
-    this.smoothed = { yaw: 0, pitch: 0, roll: 0 };
+    this.referencePitch = includePitch ? raw.pitch : 0;
+    this.unwrappedYaw = 0;
+    this.rawLatest = { ...raw };
+    this.resetOutput();
+    this.neutralPitch = clamp(pitch, this.cfg.pitchLimits.min, this.cfg.pitchLimits.max);
+    this.smoothed.pitch = this.neutralPitch;
   }
 
   /** Reset smoothed output immediately to zero (e.g. on E-STOP or mode exit). */
   resetOutput(): void {
-    this.smoothed = { yaw: 0, pitch: 0, roll: 0 };
+    this.neutralPitch = this.cfg.neutralPitchDeg ?? 0;
+    this.smoothed = { yaw: 0, pitch: this.neutralPitch, roll: 0 };
   }
 
   /**
@@ -68,17 +79,17 @@ export class HeadTrackingMapper {
    * and return the smoothed, clamped relative robot head target.
    */
   update(raw: HeadPose, dtSec: number): HeadPose {
+    this.unwrappedYaw += normalizeAngle(raw.yaw - this.rawLatest.yaw);
     this.rawLatest = { ...raw };
-    const relYaw = normalizeAngle(raw.yaw - this.referenceYaw);
+    const relYaw = this.cfg.continuousYaw ? this.unwrappedYaw : normalizeAngle(raw.yaw - this.referenceYaw);
     const relPitch = clamp(raw.pitch - this.referencePitch, -80, 80);
 
-    const targetYaw = clamp(
-      applyDeadzone(relYaw, this.cfg.yawDeadzoneDeg),
-      this.cfg.yawLimits.min,
-      this.cfg.yawLimits.max,
-    );
+    const yaw = applyDeadzone(relYaw, this.cfg.yawDeadzoneDeg);
+    const targetYaw = this.cfg.continuousYaw
+      ? (Math.abs(relYaw) <= this.cfg.yawDeadzoneDeg ? 0 : relYaw)
+      : clamp(yaw, this.cfg.yawLimits.min, this.cfg.yawLimits.max);
     const targetPitch = clamp(
-      applyDeadzone(relPitch, this.cfg.pitchDeadzoneDeg),
+      this.neutralPitch + applyDeadzone(relPitch, this.cfg.pitchDeadzoneDeg),
       this.cfg.pitchLimits.min,
       this.cfg.pitchLimits.max,
     );

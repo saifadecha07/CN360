@@ -319,11 +319,10 @@ export function drawLeftStatusDisplay(
   );
 }
 
-/** Right Camera Control Display (896 x 640). Visual layout matches interactive 3D hit buttons. */
+/** Right camera status display (896 x 640). */
 export function drawRightCameraDisplay(
   g: CanvasRenderingContext2D,
   snap: CockpitSnapshot,
-  hoveredId: string | null,
 ): void {
   const W = 896, H = 640;
   g.clearRect(0, 0, W, H);
@@ -333,7 +332,7 @@ export function drawRightCameraDisplay(
   g.textBaseline = "middle";
   g.fillStyle = P.champagneGold;
   g.font = `600 22px ${VEIL_FONT}`;
-  g.fillText("CAMERA CONTROL", 48, 56);
+  g.fillText("CAMERA STATUS", 48, 56);
 
   pill(
     g,
@@ -341,8 +340,8 @@ export function drawRightCameraDisplay(
     36,
     242,
     40,
-    snap.mode === "VEIL" ? "VEIL HEAD LINK" : "DRIVE MANUAL",
-    snap.mode === "VEIL" ? "gold" : "dim",
+    snap.mode === "VEIL" ? (snap.driveArmed ? "HEAD LINK PAUSED" : "VEIL HEAD LINK") : "DRIVE MANUAL",
+    snap.mode === "VEIL" && !snap.driveArmed ? "gold" : "dim",
   );
 
   // Gimbal & Pan/Tilt Horizon Gauge
@@ -363,7 +362,8 @@ export function drawRightCameraDisplay(
   g.stroke();
   g.beginPath(); g.arc(cx, cy, 82, 0, Math.PI * 2); g.stroke();
 
-  const dotX = cx + (snap.headPose.yaw / 90) * 160;
+  const dialYaw = ((snap.headPose.yaw % 360) + 540) % 360 - 180;
+  const dotX = cx + (dialYaw / 180) * 160;
   const dotY = cy + (snap.headPose.pitch / 45) * 76;
   g.beginPath();
   g.arc(dotX, dotY, 13, 0, Math.PI * 2);
@@ -376,7 +376,7 @@ export function drawRightCameraDisplay(
   g.textAlign = "left";
   g.fillStyle = P.warmIvory;
   g.font = `600 22px ${VEIL_MONO}`;
-  g.fillText(`YAW  ${snap.headPose.yaw >= 0 ? "+" : ""}${snap.headPose.yaw.toFixed(1)}°`, 76, 138);
+  g.fillText(`TARGET YAW  ${snap.headPose.yaw >= 0 ? "+" : ""}${snap.headPose.yaw.toFixed(1)}°`, 76, 138);
   g.fillText(`PITCH ${snap.headPose.pitch >= 0 ? "+" : ""}${snap.headPose.pitch.toFixed(1)}°`, 76, 170);
 
   g.textAlign = "right";
@@ -384,46 +384,19 @@ export function drawRightCameraDisplay(
   g.font = `600 20px ${VEIL_MONO}`;
   g.fillText(`ZOOM ${snap.displayZoom.toFixed(2)}×`, W - 76, 138);
   g.fillStyle = snap.lightOn ? P.statusWarn : P.mutedIvory;
-  g.fillText(`LIGHT ${snap.lightOn ? `${snap.lightLevel}%` : "OFF"}`, W - 76, 170);
+  g.fillText(`LIGHT ${snap.lightOn ? "ON" : "OFF"}`, W - 76, 170);
 
   g.textAlign = "center";
   g.fillStyle = P.mutedIvory;
   g.font = `500 18px ${VEIL_MONO}`;
   g.fillText(snap.panTiltLabel, cx, 350);
 
-  // Bottom Button Grid (6 interactive targets)
-  const buttons: Array<{ id: string; label: string; sub: string; active?: boolean }> = [
-    { id: "cam-reset", label: "RESET", sub: "ศูนย์กลาง" },
-    { id: "cam-light", label: "LIGHT", sub: snap.lightOn ? "ON" : "OFF", active: snap.lightOn },
-    { id: "cam-zoom-in", label: "ZOOM +", sub: `${snap.displayZoom.toFixed(1)}×` },
-    { id: "cam-zoom-out", label: "ZOOM −", sub: "มุมกว้าง" },
-    { id: "cam-tilt-up", label: "TILT ↑", sub: "เงยกล้อง" },
-    { id: "cam-tilt-down", label: "TILT ↓", sub: "ก้มกล้อง" },
-  ];
-  const cols = 3, bw = 248, bh = 96, gx = 24, gy = 18;
-  const x0 = 48, y0 = 402;
-  buttons.forEach((b, i) => {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const bx = x0 + col * (bw + gx);
-    const by = y0 + row * (bh + gy);
-    const hovered = hoveredId === b.id;
-    roundRect(g, bx, by, bw, bh, 16);
-    g.fillStyle = hovered ? "rgba(213, 168, 94, 0.28)"
-      : b.active ? "rgba(213, 168, 94, 0.16)"
-      : "rgba(48, 22, 18, 0.45)";
-    g.fill();
-    g.strokeStyle = hovered || b.active ? P.champagneGoldBright : P.champagneGoldDim;
-    g.lineWidth = hovered ? 3 : 2;
-    g.stroke();
-    g.textAlign = "center";
-    g.fillStyle = P.warmIvory;
-    g.font = `700 24px ${VEIL_FONT}`;
-    g.fillText(b.label, bx + bw / 2, by + 36);
-    g.fillStyle = P.mutedIvory;
-    g.font = `500 18px ${VEIL_FONT}`;
-    g.fillText(b.sub, bx + bw / 2, by + 68);
-  });
+  g.fillStyle = P.warmIvory;
+  g.font = `600 24px ${VEIL_FONT}`;
+  g.fillText("ปรับกล้อง ซูม และไฟที่แผงด้านขวาของโต๊ะ", cx, 450);
+  g.fillStyle = P.mutedIvory;
+  g.font = `500 20px ${VEIL_FONT}`;
+  g.fillText("หันซ้าย / ขวาใช้ชุดขับหมุนตัวหุ่น", cx, 505);
 }
 
 /** Side Wall Information Display (768 x 512). */
@@ -624,7 +597,7 @@ export function drawVRControlsGuide(
   ]);
 
   drawCallouts(840, "RIGHT HAND (มือขวา)", [
-    ["STICK", "เลี้ยวซ้าย / ขวา (เมื่อบีบ Grip)", Math.hypot(diag.right.stickX, diag.right.stickY) > 0.15],
+    ["STICK", "เงย / ก้มใน DRIVE · Grip + เลี้ยว", Math.hypot(diag.right.stickX, diag.right.stickY) > 0.15],
     ["GRIP", "Dead-man (บีบค้างเพื่อขับ)", diag.right.grip],
     ["TRIGGER", "ชี้เลเซอร์กดปุ่มบนห้อง 3D", diag.right.trigger],
     ["A", "เปิด / ปิด ไฟหุ่นยนต์ (LIGHT)", diag.right.btnPrimary],
@@ -640,16 +613,16 @@ export function drawVRControlsGuide(
     g,
     312,
     H - 68,
-    240,
+    255,
     42,
-    `MODE: ${snap.mode}`,
+    snap.mode === "VEIL" ? "VEIL · VISOR TRACKING" : "MODE: DRIVE",
     snap.mode === "VEIL" ? "gold" : "dim",
   );
   pill(
     g,
-    568,
+    582,
     H - 68,
-    270,
+    255,
     42,
     snap.estopLatched ? "E-STOP LATCHED" : `GEAR ${snap.speedMode} READY`,
     snap.estopLatched ? "err" : "ok",
@@ -754,26 +727,30 @@ export function drawInVRHud(
   g.lineWidth = 2.5;
   g.stroke();
 
-  pill(g, 24, 24, 210, 44, `MODE: ${snap.mode}`, snap.mode === "VEIL" ? "gold" : "dim");
+  pill(g, 24, 24, 236, 44, snap.mode === "VEIL"
+    ? (snap.driveArmed ? "VEIL · HEAD PAUSED" : "VEIL · HEAD CAM") : "DRIVE · MANUAL",
+  snap.mode === "VEIL" && !snap.driveArmed ? "gold" : "dim");
   pill(
     g,
-    248,
+    272,
     24,
-    240,
+    228,
     44,
     snap.estopLatched ? "E-STOP LATCHED" : diag.gripHeld ? "GRIP ARMED" : "GRIP SAFE",
     snap.estopLatched ? "err" : diag.gripHeld ? "ok" : "dim",
   );
-  pill(g, 502, 24, 175, 44, `GEAR ${snap.speedMode}`, "gold");
+  pill(g, 512, 24, 165, 44, `GEAR ${snap.speedMode}`, "gold");
   const batt = snap.batteryV !== null && snap.batteryV > 0.1 ? `${snap.batteryV.toFixed(2)}V` : "BATT N/A";
-  pill(g, 692, 24, 308, 44, `${batt} · ${snap.fps || "--"} FPS`, snap.connected ? "ok" : "err");
+  pill(g, 690, 24, 310, 44, `${batt} · ${snap.fps || "--"} FPS`, snap.connected ? "ok" : "err");
 
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillStyle = P.warmIvory;
-  g.font = `500 22px ${VEIL_FONT}`;
+  g.font = `500 21px ${VEIL_FONT}`;
   g.fillText(
-    "L: Grip+Stick ขับ · Trigger กด 3D · X โหมด · Y E-STOP   |   R: A ไฟ · B Recenter",
+    snap.mode === "VEIL"
+      ? "หันหัวเพื่อเล็ง · Grip + Stick ขับเองและพักการตามหัว · X สลับโหมด · Y E-STOP"
+      : "Grip + Stick ขับ · สติกขวาเงย/ก้ม · Trigger กดปุ่ม · X สลับโหมด · Y E-STOP",
     W / 2,
     122,
   );
