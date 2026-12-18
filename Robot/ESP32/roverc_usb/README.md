@@ -25,8 +25,8 @@ Wi-Fi clients retain their existing move protocol. The wheels command is
 restricted to the USB client.
 
 Follow the [Pi installation guide](../../RaspberryPi/README.md) to install the
-USB JSON adapter. Tilt is on Pi GPIO 13. In VEIL, the UI turns the base through
-`DRIVE` commands and estimates the resulting yaw.
+USB JSON adapter. The camera head is driven by the Pi, not this firmware: pan on
+GPIO 12 and tilt on GPIO 13. Only `DRIVE` commands reach the wheels.
 
 Host regression checks:
 
