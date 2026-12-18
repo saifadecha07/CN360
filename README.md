@@ -11,6 +11,8 @@ hardware PWM, and streams the CSI camera to the browser over WebRTC.
 
 ## Experimental demonstration
 
+- [CN360 final project demo videos (Google Drive folder)](https://drive.google.com/drive/folders/1Q8eso9zV9hPg-_0Hou_hrENVEh66cVs9)
+- [Demo screen recording · 2026-12-08](https://drive.google.com/file/d/1qNze3LSKbdhPmMUElOs9LtL82mgrNlEy/view)
 - [Inside VR view Google Drive](https://drive.google.com/file/d/152ehASs4hrufefeKyvVkVomdfznlZn5r/view?usp=sharing)
 - [Outside VR view Google Drive](https://drive.google.com/file/d/1-xmq5l68ICTYAPD-uXBnDJUxWU-BITTg/view?usp=drive_link)
 
