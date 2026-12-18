@@ -1,7 +1,8 @@
 """Hardware behind small classes so --mock and tests can swap in fakes.
 
-- PanTilt: tilt-only SG90 on GPIO13 (PWM channel 1). Yaw rotates the RoverC base.
-  Pulse widths and limits come from pantilt/control.py (calibrated on this Pi).
+- PanTilt: pan servo on GPIO12 (PWM channel 0) and tilt servo on GPIO13 (PWM channel 1).
+  Each sweeps 160° (±80°). HEAD yaw → pan, HEAD pitch → tilt; the RoverC base
+  only moves on DRIVE. Pulse widths follow duty_wide in pantilt/control.py.
 - ActLed:  LIGHT → on-board ACT LED via sysfs (cannot dim: level > 0 = on).
 - RoverC:  4 wheel speeds over I2C bus 1 @ 0x38, written every tick by the drive thread.
 
@@ -59,8 +60,8 @@ class ConnectionLeds:
 
 
 # ---------------------------------------------------------------- pan / tilt
-PAN_LIM = 70.0                  # degrees each side (pantilt/control.py)
-TILT_UP, TILT_DOWN = 30.0, 45.0  # + = look down; protocol pitch is already ±45
+PAN_LIM = 80.0                  # degrees each side: 160° pan sweep
+TILT_LIM = 80.0                 # degrees each side: 160° tilt sweep (+ = look down)
 SMOOTH = 0.5
 IDLE_STOP_S = 1.5               # cut PWM when still: SG90s run hot when held
 PERIOD_NS = 20_000_000          # 50 Hz
@@ -72,8 +73,8 @@ def pan_duty_pct(angle: float) -> float:
 
 
 def tilt_duty_pct(angle: float) -> float:
-    """Tilt: 0.8–2.2 ms over -45..45 (tduty in control.py)."""
-    return 4.0 + (angle + 45.0) / 90.0 * 7.0
+    """Tilt: same 0.6–2.4 ms over -90..90 scale as pan, so ±80° = 0.7–2.3 ms."""
+    return pan_duty_pct(angle)
 
 
 def head_to_servo(yaw: float, pitch: float) -> tuple[float, float]:
@@ -81,8 +82,8 @@ def head_to_servo(yaw: float, pitch: float) -> tuple[float, float]:
 
     vr_rtc.html sends pan = -yaw_right and tilt = pitch_down, so the same here.
     """
-    pan = 0.0
-    tilt = max(-TILT_UP, min(TILT_DOWN, pitch))
+    pan = max(-PAN_LIM, min(PAN_LIM, -yaw))
+    tilt = max(-TILT_LIM, min(TILT_LIM, pitch))
     return pan, tilt
 
 
@@ -134,15 +135,11 @@ class PanTilt:
 
     def open(self) -> bool:
         try:
-            if not self.tilt.open():
+            if not (self.pan.open() and self.tilt.open()):
                 return False
         except OSError as e:
             log.warning("pan/tilt PWM unavailable: %s", e)
             return False
-        # Release PWM left enabled by an earlier two-servo deployment.
-        pan_enable = self.pan.dir / "enable"
-        if pan_enable.exists():
-            pan_enable.write_text("0")
         self.alive = True
         self.thread = threading.Thread(target=self._loop, name="pantilt", daemon=True)
         self.thread.start()
@@ -162,6 +159,7 @@ class PanTilt:
             try:
                 if self.paused:
                     if running:
+                        self.pan.stop()
                         self.tilt.stop()
                         running = False
                     time.sleep(0.05)
@@ -170,9 +168,11 @@ class PanTilt:
                     last_move = time.monotonic()
                     cp += (tp - cp) * SMOOTH
                     ct += (tt - ct) * SMOOTH
+                    self.pan.duty(pan_duty_pct(cp))
                     self.tilt.duty(tilt_duty_pct(ct))
                     running = True
                 elif running and time.monotonic() - last_move > IDLE_STOP_S:
+                    self.pan.stop()
                     self.tilt.stop()
                     running = False
             except OSError as e:
@@ -184,7 +184,7 @@ class PanTilt:
         self.alive = False
         if self.thread:
             self.thread.join(timeout=1)
-        for p in (self.tilt,):
+        for p in (self.pan, self.tilt):
             try:
                 p.stop()
             except OSError:

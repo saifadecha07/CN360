@@ -1,21 +1,18 @@
 /**
  * 20 Hz command loop.
- * - HEAD is sent every tick only while the head link is enabled.
- * - DRIVE is sent for armed driving or view-following base rotation. When both are off we stop
- *   sending, so the Pi's 300 ms failsafe halts the motors; we also send one
- *   explicit zero DRIVE on disarm.
+ * - HEAD is sent every tick while the head link is enabled. Yaw drives the pan
+ *   servo and pitch drives the tilt servo (both ±80°). Head motion never
+ *   turns the RoverC base.
+ * - DRIVE is sent every tick only while armed (desktop hold or the XR grip
+ *   dead-man). When it stops we send one explicit zero DRIVE; after that the
+ *   Pi's 300 ms failsafe keeps the motors halted.
  * - LIGHT is sent on change and then refreshed once per second. Nothing is sent
  *   until the operator first changes lighting, so connecting never overrides
  *   the robot's own light state.
  */
-import { encodeDrive, encodeHead, encodeLight, SEND_RATE_HZ, clamp } from "./protocol";
+import { encodeDrive, encodeHead, encodeLight, SEND_RATE_HZ, FAILSAFE_MS } from "./protocol";
 import type { Store } from "../app/store";
 import type { RobotLink } from "./transport";
-
-// Estimated degrees per second at full gear-1 command. The Pi reports command
-// acknowledgements, but no wheel odometry or measured base heading.
-const GEAR_ONE_TURN_RATE = 90;
-const HEADING_TOLERANCE = 2;
 
 export class CommandLoop {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -23,9 +20,7 @@ export class CommandLoop {
   private lastLightAt = 0;
   private lightSent = false;
   private wasArmed = false;
-  private estimatedYaw = 0;
-  private turnRate = 0;
-  private lastTurnAt: number | null = null;
+  private headLeaseUntil: number | null = null;
 
   constructor(private store: Store, private link: RobotLink) {
     this.lastLight = sentLevel(store.state.control); // baseline: operator hasn't touched lights
@@ -42,18 +37,27 @@ export class CommandLoop {
     this.disarm();
   }
 
-  disarm(stopViewFollowing = true): void {
-    this.turnRate = 0;
-    this.lastTurnAt = null;
+  /** Head follow must be refreshed by fresh render frames, or it disengages. */
+  refreshHeadLease(): void {
+    this.headLeaseUntil = performance.now() + FAILSAFE_MS;
+  }
+
+  /**
+   * Stop the chassis. With `stopHeadFollow` (default) the head link is also
+   * dropped; pass false to release only the drive dead-man and keep looking.
+   */
+  disarm(stopHeadFollow = true): void {
+    if (stopHeadFollow) this.headLeaseUntil = null;
     const c = this.store.state.control;
-    if (stopViewFollowing || c.driveArmed) this.estimatedYaw = 0;
-    if (c.driveArmed || c.headLink || this.wasArmed) {
+    const dropHead = stopHeadFollow && c.headLink;
+    if (c.driveArmed || dropHead || this.wasArmed) {
       this.store.patch("control", {
         driveArmed: false,
-        headLink: !stopViewFollowing && c.headLink,
-        head: c.driveArmed ? { ...c.head, yaw: 0 } : c.head,
+        headLink: c.headLink && !stopHeadFollow,
         drive: { linear: 0, angular: 0, strafe: 0 },
       });
+    }
+    if (c.driveArmed || this.wasArmed) {
       this.emit(encodeDrive(this.link.seq.next(), { linear: 0, angular: 0, speedMode: 1 }));
       this.wasArmed = false;
     }
@@ -62,36 +66,28 @@ export class CommandLoop {
   /** Exposed for tests. */
   tick(now = Date.now()): void {
     if (!this.link.connected) return;
+    if (this.headLeaseUntil !== null && performance.now() >= this.headLeaseUntil) this.disarm();
     const c = this.store.state.control;
     const hardware = this.store.state.health.hardware;
-    const followsHead = c.headLink && !c.driveArmed;
-    if (this.lastTurnAt !== null) {
-      // Past 300 ms without commands, the Pi watchdog stops driving.
-      this.estimatedYaw += this.turnRate * clamp((now - this.lastTurnAt) / 1000, 0, 0.3);
-    }
-    this.lastTurnAt = now;
-    this.turnRate = 0;
 
-    if (followsHead && hardware?.pantilt !== false) {
-      this.emit(encodeHead(this.link.seq.next(), { yaw: 0, pitch: c.head.pitch, roll: 0 }));
+    if (c.headLink && hardware?.pantilt !== false) {
+      this.emit(encodeHead(this.link.seq.next(), { yaw: c.head.yaw, pitch: c.head.pitch, roll: 0 }));
     }
 
     if (hardware?.drive === false) {
       if (c.driveArmed || this.wasArmed) this.disarm(false);
-    } else if (c.driveArmed || c.headLink) {
+    } else if (c.driveArmed) {
       this.wasArmed = true;
-      // Head yaw is a position target. A held pose makes a finite turn.
-      const turnError = followsHead ? c.head.yaw - this.estimatedYaw : 0;
-      const rate = GEAR_ONE_TURN_RATE * c.speedMode;
-      const headTurn = Math.abs(turnError) <= HEADING_TOLERANCE ? 0
-        : Math.sign(turnError) * clamp(Math.abs(turnError) * 4 / rate, 0.22, 0.8);
-      const drive = c.driveArmed ? c.drive : { linear: 0, angular: 0, strafe: 0 };
-      const angular = clamp(drive.angular || headTurn, -1, 1);
-      const linear = Math.abs(angular) > 0.01 ? 0 : drive.linear;
-      this.emit(encodeDrive(this.link.seq.next(), { linear, angular, strafe: 0, speedMode: c.speedMode }));
-      if (followsHead) this.turnRate = angular * rate;
+      // Mecanum mixing happens on the Pi/RoverC. Preserve all three axes so
+      // the operator can drive a curve or strafe while turning.
+      this.emit(encodeDrive(this.link.seq.next(), {
+        linear: c.drive.linear,
+        angular: c.drive.angular,
+        strafe: c.drive.strafe,
+        speedMode: c.speedMode,
+      }));
     } else if (this.wasArmed) {
-      this.disarm();
+      this.disarm(false);
     }
 
     const level = sentLevel(c);

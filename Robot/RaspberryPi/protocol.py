@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from typing import Optional, Union
 
 # Same values as LIMITS in UI/src/services/protocol.ts. The robot clamps again.
-YAW = (-90.0, 90.0)
-PITCH = (-45.0, 45.0)
+YAW = (-80.0, 80.0)      # pan servo, 160° sweep
+PITCH = (-80.0, 80.0)    # tilt servo, 160° sweep
 ROLL = (-45.0, 45.0)
 LIGHT = (0, 100)
 MAX_LINE = 128
@@ -111,7 +111,10 @@ def mecanum(linear: float, angular: float, strafe: float, max_speed: int) -> tup
     Matches _docs/pi-pinout.md (strafe 0: w0 = y - z, w1 = y + z, w2 = y - z, w3 = y + z).
     The register → physical wheel order still has to be measured (H-1).
     """
-    y = linear * max_speed
+    # The RoverC chassis in this build has its forward motor polarity reversed
+    # relative to the protocol/UI convention (linear + = forward). Keep the
+    # public command semantics stable and correct the physical axis here.
+    y = -linear * max_speed
     x = strafe * max_speed
     z = angular * max_speed
     raw = (y + x - z, y - x + z, y - x - z, y + x + z)

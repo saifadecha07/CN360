@@ -8,9 +8,11 @@
  * - Desktop: hover raycast + click/hold on 3D cockpit panels & physical desk buttons
  */
 import * as THREE from "three";
-import { buttonPressed, readThumbstick, stickToDrive } from "../services/locomotion";
+import { buttonPressed, readThumbstick, stickToDrive, sticksToMecanum } from "../services/locomotion";
 import type { CockpitActionId, InteractiveTarget } from "./cockpitRoom";
 import { VEIL_HEX } from "./palette";
+
+export type InteractionMethod = "ray" | "direct" | "desktop";
 
 export interface HandInputSnapshot {
   present: boolean;
@@ -28,20 +30,58 @@ export interface XRControllerDiag {
   stickX: number;
   stickY: number;
   stickSource: string;
+  directHoveredId: CockpitActionId | null;
+  directPressedId: CockpitActionId | null;
+  lastMethod: InteractionMethod | null;
   left: HandInputSnapshot;
   right: HandInputSnapshot;
 }
 
 export interface SpatialInputCallbacks {
-  onAction(id: CockpitActionId): void;
-  onHoldStart(id: CockpitActionId): void;
+  onAction(id: CockpitActionId, method?: InteractionMethod): void;
+  onHoldStart(id: CockpitActionId, method?: InteractionMethod): void;
   onHoldEnd(id: CockpitActionId): void;
-  onXRDrive(drive: { linear: number; angular: number } | null): void;
-  onXRCamera?(tiltDeltaDeg: number): void;
+  onXRDrive(drive: { linear: number; angular: number; strafe?: number } | null): void;
+  onXRCamera?(tiltDeltaDeg: number, yawDeltaDeg?: number): void;
   onToggleMode(): void;
   onEmergencyStop(): void;
   onToggleLight(): void;
   onRecenter(): void;
+  tactileAudio?(): boolean;
+}
+
+function isVisible(mesh: THREE.Object3D): boolean {
+  for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+    if (!node.visible) return false;
+  }
+  return true;
+}
+
+export interface DirectTouchResult {
+  hovered: boolean;
+  pressed: boolean;
+}
+
+/**
+ * Evaluate proximity hover and physical button press in a target's local bounding box.
+ * Uses hysteresis on release to avoid bounce at the button surface.
+ */
+export function evaluateDirectTouch(
+  localPoint: THREE.Vector3,
+  box: THREE.Box3,
+  wasPressed: boolean,
+  hoverMargin = 0.055,
+  pressMargin = 0.014,
+  releaseHysteresis = 0.012,
+): DirectTouchResult {
+  const dx = Math.max(box.min.x - localPoint.x, 0, localPoint.x - box.max.x);
+  const dy = Math.max(box.min.y - localPoint.y, 0, localPoint.y - box.max.y);
+  const dz = Math.max(box.min.z - localPoint.z, 0, localPoint.z - box.max.z);
+  const dist = Math.hypot(dx, dy, dz);
+  const pressThreshold = wasPressed ? pressMargin + releaseHysteresis : pressMargin;
+  const pressed = dist <= pressThreshold;
+  const hovered = pressed || dist <= hoverMargin;
+  return { hovered, pressed };
 }
 
 interface ControllerVisuals {
@@ -49,7 +89,9 @@ interface ControllerVisuals {
   ringMat: THREE.MeshStandardMaterial;
   trigMat: THREE.MeshStandardMaterial;
   gripMat: THREE.MeshStandardMaterial;
+  tipMat: THREE.MeshBasicMaterial;
   stickDot: THREE.Mesh;
+  tipAnchor: THREE.Object3D;
 }
 
 interface ControllerRig {
@@ -61,6 +103,8 @@ interface ControllerRig {
   visuals: ControllerVisuals;
   hoveredId: CockpitActionId | null;
   heldId: CockpitActionId | null;
+  directHoveredId: CockpitActionId | null;
+  directPressedId: CockpitActionId | null;
   triggerDown: boolean;
   triggerReleaseRequired: boolean;
 }
@@ -68,25 +112,25 @@ interface ControllerRig {
 function buildLocalControllerModel(): ControllerVisuals {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x18100f,
+    color: VEIL_HEX.obsidianBlack,
     roughness: 0.4,
     metalness: 0.5,
   });
   const ringMat = new THREE.MeshStandardMaterial({
-    color: VEIL_HEX.champagneGold,
-    roughness: 0.25,
+    color: VEIL_HEX.imperialGold,
+    roughness: 0.24,
     metalness: 0.85,
     emissive: 0x2b1d08,
     emissiveIntensity: 0.4,
   });
   const trigMat = new THREE.MeshStandardMaterial({
-    color: VEIL_HEX.champagneGold,
+    color: VEIL_HEX.imperialGold,
     roughness: 0.3,
     metalness: 0.7,
     emissive: 0x000000,
   });
   const gripMat = new THREE.MeshStandardMaterial({
-    color: 0x3b261c,
+    color: VEIL_HEX.darkWine,
     roughness: 0.4,
     metalness: 0.4,
     emissive: 0x000000,
@@ -118,12 +162,43 @@ function buildLocalControllerModel(): ControllerVisuals {
   // Thumbstick cap (moves on top plate)
   const stickDot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.008, 0.009, 0.008, 12),
-    new THREE.MeshBasicMaterial({ color: 0xf3e6d0 }),
+    new THREE.MeshBasicMaterial({ color: VEIL_HEX.warmIvory }),
   );
   stickDot.position.set(0, 0.016, 0.004);
   g.add(stickDot);
 
-  return { group: g, ringMat, trigMat, gripMat, stickDot };
+  // Direct-interaction fingertip/index proximity orb at front of controller
+  const tipMat = new THREE.MeshBasicMaterial({
+    color: VEIL_HEX.champagneGold,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const tipAnchor = new THREE.Mesh(new THREE.SphereGeometry(0.01, 12, 12), tipMat);
+  tipAnchor.position.set(0, 0.006, -0.062);
+  g.add(tipAnchor);
+
+  return { group: g, ringMat, trigMat, gripMat, tipMat, stickDot, tipAnchor };
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+function playTactileTone(freqHz: number, durationSec = 0.045): void {
+  try {
+    const Ctor = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
+    if (!Ctor) return;
+    sharedAudioCtx ??= new Ctor();
+    if (sharedAudioCtx.state === "suspended") void sharedAudioCtx.resume().catch(() => {});
+    const now = sharedAudioCtx.currentTime;
+    const osc = sharedAudioCtx.createOscillator();
+    const gain = sharedAudioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freqHz, now);
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+    osc.connect(gain);
+    gain.connect(sharedAudioCtx.destination);
+    osc.start(now);
+    osc.stop(now + durationSec);
+  } catch { /* audio feedback optional */ }
 }
 
 export function pulseHaptic(gp: Gamepad | null | undefined, value = 0.4, durationMs = 35): void {
@@ -154,6 +229,8 @@ const emptyHand = (): HandInputSnapshot => ({
 export class SpatialInteraction {
   private raycaster = new THREE.Raycaster();
   private tempMatrix = new THREE.Matrix4();
+  private tempTipWorld = new THREE.Vector3();
+  private tempTipLocal = new THREE.Vector3();
   private controllers: ControllerRig[] = [];
   private prevButtons = new Map<string, boolean>();
   private prevGripAny = false;
@@ -161,12 +238,16 @@ export class SpatialInteraction {
   private lastCamStepAt = 0;
   private desktopHovered: CockpitActionId | null = null;
   private desktopHeld: CockpitActionId | null = null;
+  private lastMethod: InteractionMethod | null = null;
   private lastDiag: XRControllerDiag = {
     connectedHands: [],
     gripHeld: false,
     stickX: 0,
     stickY: 0,
     stickSource: "none",
+    directHoveredId: null,
+    directPressedId: null,
+    lastMethod: null,
     left: emptyHand(),
     right: emptyHand(),
   };
@@ -224,6 +305,8 @@ export class SpatialInteraction {
         visuals,
         hoveredId: null,
         heldId: null,
+        directHoveredId: null,
+        directPressedId: null,
         triggerDown: false,
         triggerReleaseRequired: true,
       };
@@ -243,6 +326,12 @@ export class SpatialInteraction {
         rig.reticle.visible = false;
         rig.visuals.group.visible = false;
         rig.hoveredId = null;
+        rig.directHoveredId = null;
+        if (rig.directPressedId) {
+          const t = this.targets.find((cand) => cand.id === rig.directPressedId);
+          if (t?.holdable) this.cb.onHoldEnd(rig.directPressedId);
+          rig.directPressedId = null;
+        }
         if (rig.heldId) {
           this.cb.onHoldEnd(rig.heldId);
           rig.heldId = null;
@@ -253,7 +342,11 @@ export class SpatialInteraction {
   }
 
   get activeHoverId(): CockpitActionId | null {
-    return this.controllers.find((c) => c.hoveredId)?.hoveredId ?? this.desktopHovered;
+    return (
+      this.controllers.find((c) => c.directHoveredId)?.directHoveredId ??
+      this.controllers.find((c) => c.hoveredId)?.hoveredId ??
+      this.desktopHovered
+    );
   }
 
   get diag(): XRControllerDiag {
@@ -261,7 +354,7 @@ export class SpatialInteraction {
   }
 
   private visibleTargetMeshes(): THREE.Mesh[] {
-    return this.targets.filter((t) => t.mesh.visible).map((t) => t.mesh);
+    return this.targets.filter((t) => isVisible(t.mesh)).map((t) => t.mesh);
   }
 
   /** Update desktop hover from NDC coordinates (-1..1). */
@@ -277,12 +370,13 @@ export class SpatialInteraction {
   desktopDown(ndcX: number, ndcY: number, camera: THREE.Camera): boolean {
     const id = this.updateDesktopPointer(ndcX, ndcY, camera);
     if (!id) return false;
+    this.lastMethod = "desktop";
     const target = this.targets.find((t) => t.id === id);
     if (target?.holdable) {
       this.desktopHeld = id;
-      this.cb.onHoldStart(id);
+      this.cb.onHoldStart(id, "desktop");
     } else {
-      this.cb.onAction(id);
+      this.cb.onAction(id, "desktop");
     }
     this.refreshTargetVisuals();
     return true;
@@ -297,12 +391,69 @@ export class SpatialInteraction {
     }
   }
 
-  /** Process WebXR controllers (raycasts, trigger clicks, grip dead-man, thumbsticks, face buttons). */
+  /** Process WebXR controllers (raycasts, direct proximity touch, trigger clicks, grip dead-man, thumbsticks, face buttons). */
   updateXR(session: XRSession): void {
     const meshes = this.visibleTargetMeshes();
+    const directTargets = this.targets.filter((t) => t.directInteractive && isVisible(t.mesh));
 
     for (const rig of this.controllers) {
       if (!rig.laser.visible) continue;
+      rig.raySpace.updateMatrixWorld(true);
+      rig.gripSpace.updateMatrixWorld(true);
+
+      // Mode B: Direct Interaction (controller fingertip proximity + physical press)
+      rig.visuals.tipAnchor.getWorldPosition(this.tempTipWorld);
+      let nextDirectHover: CockpitActionId | null = null;
+      let nextDirectPress: CockpitActionId | null = null;
+      for (const t of directTargets) {
+        if (!t.mesh.geometry.boundingBox) t.mesh.geometry.computeBoundingBox();
+        const box = t.mesh.geometry.boundingBox;
+        if (!box) continue;
+        this.tempTipLocal.copy(this.tempTipWorld);
+        t.mesh.worldToLocal(this.tempTipLocal);
+        const res = evaluateDirectTouch(
+          this.tempTipLocal,
+          box,
+          rig.directPressedId === t.id,
+          0.055,
+          t.touchPadding ?? 0.014,
+        );
+        if (res.pressed) {
+          nextDirectHover = t.id;
+          nextDirectPress = t.id;
+          break;
+        }
+        if (res.hovered && !nextDirectHover) {
+          nextDirectHover = t.id;
+        }
+      }
+
+      if (nextDirectHover && nextDirectHover !== rig.directHoveredId) {
+        pulseHaptic(rig.source?.gamepad, 0.16, 14);
+      }
+      if (nextDirectPress && nextDirectPress !== rig.directPressedId) {
+        this.lastMethod = "direct";
+        const target = this.targets.find((t) => t.id === nextDirectPress);
+        pulseHaptic(rig.source?.gamepad, 0.55, 36);
+        if (this.cb.tactileAudio?.() !== false) playTactileTone(660);
+        if (target?.holdable) {
+          this.cb.onHoldStart(nextDirectPress, "direct");
+        } else {
+          this.cb.onAction(nextDirectPress, "direct");
+        }
+      } else if (rig.directPressedId && rig.directPressedId !== nextDirectPress) {
+        const prevTarget = this.targets.find((t) => t.id === rig.directPressedId);
+        if (prevTarget?.holdable) this.cb.onHoldEnd(rig.directPressedId);
+      }
+      rig.directHoveredId = nextDirectHover;
+      rig.directPressedId = nextDirectPress;
+
+      rig.visuals.tipMat.color.setHex(
+        nextDirectPress ? 0x7ed39b : nextDirectHover ? 0xf0cb88 : VEIL_HEX.champagneGold,
+      );
+      rig.visuals.tipMat.opacity = nextDirectPress ? 1.0 : nextDirectHover ? 0.95 : 0.72;
+
+      // Mode A: Ray Interaction (laser + reticle)
       this.tempMatrix.identity().extractRotation(rig.raySpace.matrixWorld);
       this.raycaster.ray.origin.setFromMatrixPosition(rig.raySpace.matrixWorld);
       this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(this.tempMatrix);
@@ -312,7 +463,7 @@ export class SpatialInteraction {
       const nextId = (hit?.object.userData.cockpitAction as CockpitActionId | undefined) ?? null;
       rig.hoveredId = nextId;
 
-      if (hit) {
+      if (hit && !rig.directPressedId) {
         const dist = Math.max(0.15, hit.distance);
         rig.laser.scale.z = dist / 3.5;
         rig.reticle.visible = true;
@@ -327,8 +478,9 @@ export class SpatialInteraction {
     const sources = [...session.inputSources];
     const hands: string[] = [];
     let gripAny = false;
-    let primaryDrive: { linear: number; angular: number } | null = null;
-    let rightTurn = 0;
+    type Stick = { x: number; y: number };
+    let leftStick = null as Stick | null;
+    let rightStick = null as Stick | null;
     let stickX = 0, stickY = 0, stickSource = "none";
     const leftSnap = emptyHand();
     const rightSnap = emptyHand();
@@ -352,14 +504,16 @@ export class SpatialInteraction {
       if (rig) {
         rig.triggerDown = trig.now;
         if (!trig.now) rig.triggerReleaseRequired = false;
-        if (trig.pressed && !rig.triggerReleaseRequired && rig.hoveredId) {
+        if (trig.pressed && !rig.triggerReleaseRequired && rig.hoveredId && rig.directPressedId !== rig.hoveredId) {
+          this.lastMethod = "ray";
           const target = this.targets.find((t) => t.id === rig.hoveredId);
           pulseHaptic(gp, 0.45, 30);
+          if (this.cb.tactileAudio?.() !== false) playTactileTone(520);
           if (target?.holdable) {
             rig.heldId = rig.hoveredId;
-            this.cb.onHoldStart(rig.hoveredId);
+            this.cb.onHoldStart(rig.hoveredId, "ray");
           } else {
-            this.cb.onAction(rig.hoveredId);
+            this.cb.onAction(rig.hoveredId, "ray");
           }
         }
         if (trig.released && rig.heldId) {
@@ -400,20 +554,20 @@ export class SpatialInteraction {
         });
       }
 
+      // RoverC mecanum layout: left stick = move + slide, right stick X = rotate.
       if (src.handedness === "left" || sources.length === 1) {
         stickX = stick.x;
         stickY = stick.y;
         stickSource = stick.source;
-        if (grip) primaryDrive = stickToDrive(stick.x, stick.y);
+        leftStick = { x: stick.x, y: stick.y };
+      } else if (src.handedness === "right") {
+        rightStick = { x: stick.x, y: stick.y };
       }
-      if (src.handedness === "right" && sources.length > 1 && grip) {
-        rightTurn = stickToDrive(stick.x, 0).angular;
-      }
-      if (src.handedness === "right" && !grip && Math.abs(stick.y) > 0.25) {
+      if (src.handedness === "right" && sources.length > 1 && !gripAnyHeld(sources) && Math.abs(stick.y) > 0.25) {
         const now = performance.now();
         if (now - this.lastCamStepAt >= 90) {
           this.lastCamStepAt = now;
-          this.cb.onXRCamera?.(stick.y * 6);
+          this.cb.onXRCamera?.(stick.y * 6, stick.x * 6);
         }
       }
 
@@ -439,12 +593,18 @@ export class SpatialInteraction {
       stickX,
       stickY,
       stickSource,
+      directHoveredId: this.controllers.find((c) => c.directHoveredId)?.directHoveredId ?? null,
+      directPressedId: this.controllers.find((c) => c.directPressedId)?.directPressedId ?? null,
+      lastMethod: this.lastMethod,
       left: leftSnap,
       right: rightSnap,
     };
     if (!gripAny) this.gripReleaseRequired = false;
-    const drive = primaryDrive ?? { linear: 0, angular: 0 };
-    if (Math.abs(rightTurn) > Math.abs(drive.angular)) drive.angular = rightTurn;
+    const drive: { linear: number; angular: number; strafe?: number } = !leftStick
+      ? { linear: 0, angular: rightStick ? stickToDrive(rightStick.x, 0).angular : 0 }
+      : rightStick
+        ? sticksToMecanum(leftStick, rightStick)
+        : stickToDrive(leftStick.x, leftStick.y); // single controller: X turns
     this.cb.onXRDrive(gripAny && !this.gripReleaseRequired ? drive : null);
     this.refreshTargetVisuals();
   }
@@ -459,6 +619,12 @@ export class SpatialInteraction {
     this.prevButtons.clear();
     for (const rig of this.controllers) {
       rig.hoveredId = null;
+      rig.directHoveredId = null;
+      if (rig.directPressedId) {
+        const target = this.targets.find((t) => t.id === rig.directPressedId);
+        if (target?.holdable) this.cb.onHoldEnd(rig.directPressedId);
+        rig.directPressedId = null;
+      }
       rig.triggerDown = false;
       rig.triggerReleaseRequired = true;
       rig.reticle.visible = false;
@@ -475,10 +641,12 @@ export class SpatialInteraction {
       if (!t.onVisualState) continue;
       const hovered =
         this.desktopHovered === t.id ||
-        this.controllers.some((c) => c.laser.visible && c.hoveredId === t.id);
+        this.controllers.some((c) => c.laser.visible && (c.hoveredId === t.id || c.directHoveredId === t.id));
       const pressed =
         this.desktopHeld === t.id ||
-        this.controllers.some((c) => c.heldId === t.id || (c.triggerDown && c.hoveredId === t.id));
+        this.controllers.some(
+          (c) => c.heldId === t.id || c.directPressedId === t.id || (c.triggerDown && c.hoveredId === t.id),
+        );
       t.onVisualState(hovered, pressed);
     }
   }
@@ -486,6 +654,12 @@ export class SpatialInteraction {
   dispose(): void {
     for (const rig of this.controllers) {
       this.scene.remove(rig.raySpace, rig.gripSpace, rig.reticle);
+      rig.visuals.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const m of mats) m.dispose();
+      });
       rig.laser.geometry.dispose();
       (rig.laser.material as THREE.Material).dispose();
       rig.reticle.geometry.dispose();
@@ -493,4 +667,9 @@ export class SpatialInteraction {
     }
     this.controllers = [];
   }
+}
+
+/** Either grip is the dead-man; while held, the right stick turns instead of tilting. */
+function gripAnyHeld(sources: readonly XRInputSource[]): boolean {
+  return sources.some((s) => !!s.gamepad && buttonPressed(s.gamepad, 1));
 }

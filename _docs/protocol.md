@@ -13,8 +13,9 @@ within an operator session. The Pi ignores malformed or stale commands.
 
 Drive axes are limited to −1…+1. Positive values mean forward, right turn,
 and right strafe respectively. Gear 1 caps wheel output near 50%; gear 2 uses
-the configured cap. The default Pi uses only the pitch of `HEAD` for its
-tilt servo. `LIGHT` level zero turns the ACT LED off and positive levels turn
+the configured cap. `HEAD` yaw drives the pan servo and pitch drives the
+tilt servo, each clamped to ±80° (a 160° sweep). `HEAD` never turns the
+RoverC base; only `DRIVE` moves the wheels. `LIGHT` level zero turns the ACT LED off and positive levels turn
 it on. A battery reading of zero means unmeasured.
 
 The Pi stops wheel output if no drive command arrives for 300 ms or if the

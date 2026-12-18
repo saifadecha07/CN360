@@ -43,7 +43,8 @@ Look at the screenshots for any visual change.
 - Palette:
   - Surfaces: `--veil-black` #050505, glass panels (`--veil-panel`); light `--paper` only for Discover and the brand sheet.
   - Content: `--veil-pearl`, `--veil-silver`, `--veil-grey`.
-  - **No accent colour.** `--hud-accent*` still exist for old call sites but are monochrome (pearl). Emphasis = contrast, weight, space.
+  - Accent: gold + maroon (`cockpit/palette.ts`); keep it for emphasis and state, not decoration.
+- Modes: DRIVE = sit in the cockpit room. VEIL = be the robot: optics fixed to the eyes, the real pan/tilt head (±80°) follows the headset, only the camera image moves.
   - Status: `--veil-ok`, `--veil-warn`, `--veil-err` (desaturated, status only).
   - `--veil-sim` is always paired with a dashed border.
   - Thai colours (`--thai-*`) only for illustration, Lom's scarf, textures and 3D — never controls or text.

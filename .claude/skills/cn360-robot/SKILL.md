@@ -5,8 +5,9 @@ description: Development notes for the CN360 Raspberry Pi server, USB RoverC fir
 
 Read the [Pi guide](../../../Robot/RaspberryPi/README.md) and
 [protocol](../../../_docs/protocol.md). The normal hardware path is Pi →
-USB JSON → M5StickC + RoverC. The Pi controls the tilt servo and ACT LED
-directly. The UI estimates base heading from commanded motion.
+USB JSON → M5StickC + RoverC. The Pi controls the pan/tilt servos (GPIO 12/13,
+±80° each; HEAD yaw → pan, pitch → tilt) and ACT LED directly. HEAD never
+moves the base.
 
 Keep the 300 ms watchdog, one-operator lock, and neutral output on disconnect.
 Use the Python tests and simulator before any physical drive test.

@@ -1,9 +1,11 @@
 /**
  * HeadTrackingMapper: separates VR headset world pose from robot camera commands.
  *
- * Computes relative head rotation from an operator reference pose (set on
- * recenter or VEIL mode entry), applies deadzone + smoothing + hardware limits,
- * and reports honest hardware pan/tilt capability.
+ * Computes the head rotation relative to an operator reference heading (set on
+ * VEIL entry or recenter) and maps it absolutely onto the robot's pan/tilt
+ * servos: looking 30° right puts the pan servo at 30° right. Both servos sweep
+ * 160° (±80°). Applies deadzone + smoothing + limits and reports honest
+ * hardware pan/tilt capability.
  */
 import type { AppState } from "../app/store";
 import { LIMITS, clamp, normalizeAngle } from "../services/protocol";
@@ -15,8 +17,8 @@ export interface HeadPose {
 }
 
 export type PanTiltCapability =
-  | "hardware-tilt-base-yaw"
-  | "base-yaw-only"
+  | "hardware-pan-tilt"
+  | "no-pan-tilt"
   | "simulation"
   | "unverified";
 
@@ -35,8 +37,8 @@ export const DEFAULT_HEAD_MAPPER_CONFIG: HeadMapperConfig = {
   pitchDeadzoneDeg: 1.5,
   smoothingHz: 10,
   yawLimits: LIMITS.yaw,
-  // Pi SG90 tilt servo supports -30 up .. +45 down (protocol limits -45..45)
-  pitchLimits: { min: -30, max: LIMITS.pitch.max },
+  // Pan and tilt servos both sweep 160° (±80°), the protocol limits.
+  pitchLimits: LIMITS.pitch,
 };
 
 function applyDeadzone(angle: number, dz: number): number {
@@ -122,15 +124,15 @@ export function resolvePanTiltCapability(state: AppState): PanTiltCapability {
   if (state.link.source === "mock") return "simulation";
   if (state.link.source !== "hardware") return "unverified";
   if (state.health.state === "ok" && state.health.hardware) {
-    return state.health.hardware.pantilt ? "hardware-tilt-base-yaw" : "base-yaw-only";
+    return state.health.hardware.pantilt ? "hardware-pan-tilt" : "no-pan-tilt";
   }
   return "unverified";
 }
 
 export function panTiltCapabilityLabel(cap: PanTiltCapability): string {
   switch (cap) {
-    case "hardware-tilt-base-yaw": return "HARDWARE (TILT SERVO + BASE YAW)";
-    case "base-yaw-only": return "UNSUPPORTED TILT · BASE YAW ONLY";
+    case "hardware-pan-tilt": return "HARDWARE · PAN + TILT SERVO ±80°";
+    case "no-pan-tilt": return "PAN/TILT UNAVAILABLE";
     case "simulation": return "SIMULATION";
     case "unverified": return "UNVERIFIED";
   }

@@ -2,6 +2,7 @@
   "name": "veil-ui",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "VEIL — Virtual Exploration & Immersive Link. Operator interface for the CN360 remote-presence robot.",
   "type": "module",
   "scripts": {

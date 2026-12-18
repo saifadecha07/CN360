@@ -2,21 +2,28 @@ import "@fontsource-variable/inter/index.css";
 import "@fontsource/ibm-plex-sans-thai/thai-400.css";
 import "@fontsource/ibm-plex-sans-thai/thai-500.css";
 import "@fontsource/ibm-plex-sans-thai/thai-600.css";
+import "@fontsource/ibm-plex-sans-thai/thai-700.css";
+import "@fontsource/ibm-plex-sans-thai/latin-400.css";
+import "@fontsource/ibm-plex-sans-thai/latin-500.css";
+import "@fontsource/ibm-plex-sans-thai/latin-600.css";
+import "@fontsource/ibm-plex-sans-thai/latin-700.css";
 import "./styles/veil.css";
+import type { Mood } from "./cockpit/companionAdvice";
+import { installPatterns } from "./brand/patterns";
 import { h } from "./ui/dom";
 import { resetEndpoints } from "./services/config";
-import { probeRobot, robotEndpoints, type FoundRobot } from "./services/discovery";
+import { isLauncherHost, probeRobot, robotEndpoints, type FoundRobot } from "./services/discovery";
+
+installPatterns();
 
 const root = document.querySelector<HTMLElement>("#app")!;
 let cancel = () => {};
 let roomOpen = false;
 
-const autoEnterOnLoad = !location.hostname.endsWith(".vercel.app") ||
-  new URLSearchParams(location.search).has("robot");
-const piLauncher = location.hostname.endsWith(".vercel.app") &&
+const piLauncher = isLauncherHost(location.hostname) &&
   !new URLSearchParams(location.search).has("robot");
 
-function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
+function home(autoEnter = !piLauncher, userInitiated = false): void {
   cancel();
   roomOpen = false;
   const scan = new AbortController();
@@ -66,26 +73,57 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
   let permission: PermissionStatus | undefined;
   const step = (number: string, ...copy: Array<string | HTMLElement>) =>
     h("li", {}, h("span", { class: "step-number", "aria-hidden": "true" }, number), h("span", {}, ...copy));
+  const preview = h("div", { class: "companion-preview" });
+  let mood: Mood = "thinking";
+  function setMood(next: Mood) {
+    mood = next;
+    preview.dispatchEvent(new Event("moodchange"));
+  }
+  const defaultCaption = "แตะเพื่อทักทาย · แตะรัว ๆ เพื่อจั๊กจี้ · กดค้างเพื่อกอด";
+  const hint = h("p", { class: "companion-caption", "aria-live": "polite" }, defaultCaption);
+  let captionTimer: number | undefined;
+  preview.addEventListener("companionreact", (event) => {
+    const caption = (event as CustomEvent<{ caption?: string }>).detail?.caption;
+    if (!caption) return;
+    hint.textContent = caption;
+    hint.classList.add("is-reacting");
+    window.clearTimeout(captionTimer);
+    captionTimer = window.setTimeout(() => {
+      hint.textContent = defaultCaption;
+      hint.classList.remove("is-reacting");
+    }, 3200);
+  }, { signal: scan.signal });
+  scan.signal.addEventListener("abort", () => window.clearTimeout(captionTimer), { once: true });
   root.replaceChildren(
     h("div", { class: "home" },
-      h("header", { class: "masthead" }, h("span", { class: "brand" }, h("span", { class: "seal", "aria-hidden": "true" }, "V"), "VEIL")),
+      h("header", { class: "masthead" }, h("img", { src: `${import.meta.env.BASE_URL}veil/identity/veil-light.svg`, width: "122", height: "36", alt: "VEIL" })),
       h("div", { class: "home-grid" },
         h("section", { class: "intro" },
-          h("h1", {}, "ค้นหา", h("br"), "หุ่นยนต์"),
+          h("h1", {}, "ค้นหาหุ่นยนต์"),
           h("p", {}, "เชื่อมต่อหุ่นยนต์บน Wi-Fi เดียวกัน แล้วเข้าสู่ห้องขับ 360°"),
-          h("div", { class: "ornament", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i"), h("i"))),
+          preview, hint),
         h("section", { class: "discovery", "aria-label": "หุ่นยนต์ในเครือข่าย" },
           h("div", { class: "discovery-heading" }, h("span", { class: "indicator", "aria-hidden": "true" }), status),
           content)),
     ),
   );
 
+  void import("./three/companionPreview")
+    .then(({ showCompanion }) => showCompanion(preview, scan.signal, () => mood))
+    .catch(() => {
+      preview.hidden = true;
+      hint.textContent = "เปิดโมเดล 3D ไม่สำเร็จ";
+    });
+
   if (piLauncher) {
+    setMood("happy");
     const piHost = import.meta.env.VITE_VEIL_PI_HOST || "veil.local";
     const piUrl = new URL(`https://${piHost}:8443/`);
+    const relayUrl = parseRelayUrl(import.meta.env.VITE_VEIL_RELAY_URL);
     const connect = h("button", { class: "primary", onclick: () => void checkPi() }, "เชื่อมต่อ");
 
     async function checkPi(): Promise<void> {
+      setMood("thinking");
       status.textContent = "กำลังตรวจว่า Pi พร้อมเปิดเว็บ…";
       connect.disabled = true;
       const request = new AbortController();
@@ -96,16 +134,26 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
         });
         if (!response.ok) throw new Error("Pi health unavailable");
         const health: { ui_ok?: boolean; operator?: boolean } = await response.json();
+        if (scan.signal.aborted) return;
+        if (typeof health.ui_ok !== "boolean") throw new Error("Pi health unavailable");
         if (health.ui_ok === true && health.operator !== true) {
           status.textContent = "Pi พร้อมแล้ว กำลังเปิดห้องขับ…";
           location.assign(piUrl.href);
           return;
         }
+        setMood("concerned");
         status.textContent = health.operator === true ? "มีผู้ควบคุมหุ่นอยู่" : "Pi ตอบแล้ว แต่เว็บยังไม่พร้อม";
         content.replaceChildren(h("p", { class: "network-note" }, health.operator === true
           ? "ปิดห้องขับเดิมแล้วกดเชื่อมต่ออีกครั้ง"
           : "ตรวจว่าหน้าเว็บของ Pi ติดตั้งเรียบร้อย แล้วกดเชื่อมต่ออีกครั้ง"), connect);
       } catch {
+        if (scan.signal.aborted) return;
+        if (relayUrl) {
+          status.textContent = "กำลังเปิดห้องขับผ่านอินเทอร์เน็ต…";
+          location.assign(relayUrl.href);
+          return;
+        }
+        setMood("concerned");
         status.textContent = "ยังตรวจเว็บของ Pi ไม่สำเร็จ";
         content.replaceChildren(
           h("ol", { class: "steps" },
@@ -131,6 +179,7 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
     step("2", "เชื่อมต่ออุปกรณ์นี้กับ Wi-Fi เดียวกัน"),
     step("3", "รีโหลดหน้าเว็บหรือกดค้นหาอีกครั้ง"));
   const showEmpty = () => {
+    setMood("curious");
     const access = permission?.state;
     status.textContent = access === "prompt" ? "อนุญาตให้เว็บค้นหาหุ่นยนต์"
       : access === "denied" ? "เบราว์เซอร์ปิดสิทธิ์เครือข่ายภายใน" : "ยังไม่พบหุ่นยนต์";
@@ -149,12 +198,14 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
     `${names.join(", ")} กำลังถูกใช้งาน ปิดห้องขับในแท็บหรือแอปที่เปิดอยู่ แล้วค่อยเปิดจากเบราว์เซอร์นี้`);
 
   function showBusy(names: string[]): void {
+    setMood("concerned");
     status.textContent = "พบหุ่นยนต์ แต่มีผู้ควบคุมอยู่";
     retry.textContent = "ค้นหาอีกครั้ง";
     content.replaceChildren(busyNote(names), retry, manualForm);
   }
 
   function showNotReady(items: Array<{ name: string; reason: string }>): void {
+    setMood("alert");
     status.textContent = "พบบอร์ด Pi แล้ว แต่ RoverC ยังไม่พร้อม";
     retry.textContent = "ตรวจสอบอีกครั้ง";
     const msg = h("p", { class: "network-note" },
@@ -209,6 +260,7 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
       scheduleDetection();
       return;
     }
+    setMood("happy");
     status.textContent = `พบหุ่นยนต์ ${found.length + busy.length} ตัว`;
     content.replaceChildren(...found.map((robot) => h("button", {
       class: "robot", onclick: () => void enter(robot),
@@ -231,6 +283,19 @@ function home(autoEnter = autoEnterOnLoad, userInitiated = false): void {
       else showEmpty();
     }).catch(() => { if (!scan.signal.aborted && !userInitiated) void detect(); });
   }
+}
+
+function parseRelayUrl(value: string | undefined): URL | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password && url.origin !== location.origin) {
+      return url;
+    }
+  } catch {
+    // Keep direct mode available if the relay has not been configured correctly.
+  }
+  return null;
 }
 
 window.addEventListener("popstate", () => {

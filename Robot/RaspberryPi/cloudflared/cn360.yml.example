@@ -1,0 +1,16 @@
+# Locally managed Cloudflare Tunnel for the CN360 Pi web server.
+tunnel: REPLACE_WITH_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_TUNNEL_ID.json
+
+ingress:
+  - hostname: rover.example.com
+    service: https://127.0.0.1:8443
+    originRequest:
+      originServerName: veil.local
+      caPool: /etc/cn360/cert.pem
+      access:
+        required: true
+        teamName: REPLACE_WITH_ACCESS_TEAM_NAME
+        audTag:
+          - REPLACE_WITH_ACCESS_APPLICATION_AUDIENCE
+  - service: http_status:404

@@ -21,3 +21,21 @@ Robot/ESP32/config.py
 # Local captures
 /veil-screenshots/
 /veil-screenshots.zip
+/veil-*/
+/veil-*.zip
+/VEIL-*.zip
+/drive.png
+/artifacts/
+/generated_images/
+/output/
+/node_modules/
+/UnityProjects/
+
+# Large screenshot galleries (only stage-2.2 is referenced by the docs)
+/_docs/screenshots/*
+!/_docs/screenshots/stage-2.2/
+
+# Tooling caches
+.pytest_cache/
+.vscode/
+.idea/

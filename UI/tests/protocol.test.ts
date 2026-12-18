@@ -11,8 +11,8 @@ describe("protocol v1 encoding", () => {
   });
   it("encodes HEAD, normalising and clamping to servo limits", () => {
     expect(encodeHead(4, { yaw: 30, pitch: -10, roll: 2 })).toBe("HEAD,4,30.0,-10.0,2.0");
-    expect(encodeHead(5, { yaw: 350, pitch: 60, roll: 0 })).toBe("HEAD,5,-10.0,45.0,0.0");
-    expect(encodeHead(6, { yaw: 120, pitch: -90, roll: 0 })).toBe("HEAD,6,90.0,-45.0,0.0");
+    expect(encodeHead(5, { yaw: 350, pitch: 60, roll: 0 })).toBe("HEAD,5,-10.0,60.0,0.0");
+    expect(encodeHead(6, { yaw: 120, pitch: -90, roll: 0 })).toBe("HEAD,6,80.0,-80.0,0.0");
   });
   it("encodes LIGHT as an integer level 0..100", () => {
     expect(encodeLight(7, { level: 55.6 })).toBe("LIGHT,7,56");

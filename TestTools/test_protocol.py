@@ -36,7 +36,7 @@ class ParseClamp(unittest.TestCase):
 
     def test_head_clamped(self):
         h = p.parse("HEAD,1,400,-90,60")
-        self.assertEqual((h.yaw, h.pitch, h.roll), (90, -45, 45))
+        self.assertEqual((h.yaw, h.pitch, h.roll), (80, -80, 45))
 
     def test_light_clamped_and_rounded(self):
         self.assertEqual(p.parse("LIGHT,1,140").level, 100)
@@ -68,7 +68,7 @@ class Seq(unittest.TestCase):
 
 class Mecanum(unittest.TestCase):
     def test_forward(self):
-        self.assertEqual(p.mecanum(1, 0, 0, 127), (127, 127, 127, 127))
+        self.assertEqual(p.mecanum(1, 0, 0, 127), (-127, -127, -127, -127))
 
     def test_rotate_right(self):
         self.assertEqual(p.mecanum(0, 1, 0, 64), (-64, 64, -64, 64))

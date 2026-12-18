@@ -32,16 +32,14 @@ Pi over HTTPS with a certificate that the headset trusts.
 
 | Mode | What it does |
 | --- | --- |
-| **DRIVE** | Drive manually and adjust camera tilt. The video stays on the cockpit wall. |
-| **VEIL** | The video stays in the centre of the view. Looking up/down adjusts the tilt servo. Looking left/right sets a finite turn target for the base. Manual driving pauses head-following. |
+| **DRIVE** | Sit in the cockpit and drive the RoverC. The robot camera stays on the cockpit wall; the right stick tilts the camera. |
+| **VEIL** | Become the robot. The optics stay fixed in front of your eyes and only the robot camera image moves. In VR the real head follows your head automatically: yaw → pan, pitch → tilt, both ±80°. Use **PAUSE HEAD / RESUME HEAD** to freeze or resume. On desktop, drag to aim the head. |
 
-VEIL can track a full turn, but the rover currently estimates its base heading
-from commanded motion. It has no measured heading feedback, so physical turn
-angles can drift. Battery voltage is also unmeasured on the standard setup.
+Head-follow requires a visible, tracked VR session and a robot that reports a pan/tilt head (or the mock). Tracking loss, E-STOP or link loss stops the mapping; it resumes when tracking returns. Head motion never turns the base. Servo angles are commanded only, because protocol v1 has no joint feedback. See the [embodiment and asset guide](_docs/veil-embodiment.md).
 
 | Action | Desktop | PICO 4 |
 | --- | --- | --- |
-| Drive | Hold `W/A/S/D` | Hold grip and use the thumbstick |
+| Drive | Hold `W/A/S/D` | Hold either grip, left stick move/slide, right stick rotate |
 | Switch mode | `1` / `2` or `M` | Left `X` |
 | Recenter | `R` | Right `B` |
 | Toggle Pi ACT light | `L` | Right `A` |
@@ -62,11 +60,24 @@ requires a separate access-control layer before exposing control beyond the LAN.
 
 ## Contributing
 
-Include the hardware or simulator you used, the steps to reproduce the change,
-and the expected and observed results. Run `npm --prefix UI test` and
-`npm --prefix UI run build`. Pi tests are documented in the installation guide.
+Issues and pull requests are welcome. Include the hardware or simulator you
+used, the steps to reproduce the change, and the expected and observed results.
+Before opening a pull request, run the same checks as CI:
 
-## License status
+```bash
+npm --prefix UI ci
+npm --prefix UI run build
+npm --prefix UI test
+python -m unittest discover -s TestTools
+python -m unittest discover -s Robot/RaspberryPi/tests
+python -m unittest discover -s Robot/ESP32/tests
+```
 
-The maintainers have not selected a project license yet. Check with them about
-use and redistribution, including any separately sourced firmware assets.
+Never commit Wi-Fi credentials, TLS keys or `.env` files; copy the `*.example`
+files instead. Report security issues privately to the maintainers rather than
+in a public issue.
+
+## License
+
+CN360 is released under the [MIT License](LICENSE).
+© 2026 Thammasat University TSE.

@@ -4,7 +4,7 @@
  * hardware directly. Values are clamped here AND on the robot side.
  *
  *   DRIVE,<seq>,<linear -1..1>,<angular -1..1>,<speed_mode 1|2>
- *   HEAD,<seq>,<yaw deg>,<pitch deg>,<roll deg>
+ *   HEAD,<seq>,<yaw deg ±80 pan>,<pitch deg ±80 tilt>,<roll deg>
  *   LIGHT,<seq>,<level 0..100>                     (0 = off)
  *   STATUS,<seq>,<battery_v>,<ack_seq>             (Pi → browser)
  *
@@ -16,9 +16,11 @@
  * knows the 5-field DRIVE keeps working whenever the operator is not strafing.
  */
 
+// Pan and tilt servos each sweep 160° (±80°). Keep in sync with
+// Robot/RaspberryPi/protocol.py.
 export const LIMITS = {
-  yaw: { min: -90, max: 90 },
-  pitch: { min: -45, max: 45 },
+  yaw: { min: -80, max: 80 },
+  pitch: { min: -80, max: 80 },
   roll: { min: -45, max: 45 },
   light: { min: 0, max: 100 },
 } as const;

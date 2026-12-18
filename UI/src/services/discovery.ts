@@ -18,6 +18,10 @@ export type DiscoveryResult =
   | { state: "busy"; name: string }
   | { state: "not-ready"; name: string; reason: string };
 
+export function isLauncherHost(hostname: string): boolean {
+  return hostname === "home.veil.tttracker.space" || hostname.endsWith(".vercel.app");
+}
+
 export function robotEndpoints(): RobotEndpoint[] {
   const saved = resolveEndpoints();
   const page = new URL(location.href);
@@ -33,7 +37,7 @@ export function robotEndpoints(): RobotEndpoint[] {
   };
   if (configured) return [sameOrigin];
 
-  const hosted = page.hostname.endsWith(".vercel.app");
+  const hosted = isLauncherHost(page.hostname);
   // On HTTPS (Vercel / PICO Browser), plain ws:// is blocked as mixed content.
   // Probe WSS endpoints (:8443 on Pi, 192.168.4.1 fallback when .local mDNS is unavailable on Android/PICO OS).
   const defaults = hosted
