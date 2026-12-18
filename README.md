@@ -4,6 +4,11 @@ VEIL is a browser-based control room for the CN360 rover. A Raspberry Pi serves
 the UI, sends wheel commands to an M5StickC + RoverC over USB, and streams its
 camera over WebRTC. Use a desktop browser or PICO 4 with WebXR.
 
+## Experimental demonstration
+
+- [Inside VR view Google Drive](https://drive.google.com/file/d/152ehASs4hrufefeKyvVkVomdfznlZn5r/view?usp=sharing)
+- [Outside VR view Google Drive](https://drive.google.com/file/d/1-xmq5l68ICTYAPD-uXBnDJUxWU-BITTg/view?usp=drive_link)
+
 ## Try it without a robot
 
 Install Node.js 24 and run from the repository root.
